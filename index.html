@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Breachpoint</title>
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud" hidden>
+    <div id="flashbang"></div><div id="vignette"></div><div id="scope" hidden></div>
+    <canvas id="radar" width="160" height="160" aria-label="Radar"></canvas>
+    <div id="top"><b id="scoreUs">0</b><span id="timer">0:00</span><b id="scoreThem">0</b></div>
+    <div id="feed" aria-live="polite"></div>
+    <div id="banner"><h2></h2><p></p></div>
+    <div id="cross"><i></i><i></i><i></i><i></i></div><div id="hitmark">✕</div><div id="hurt">▲</div>
+    <div id="prompt"></div><div id="progress" hidden><i></i></div>
+    <div id="stats"><span id="hp"></span><span id="armor"></span><span id="money"></span></div>
+    <div id="gun"><small id="weapon"></small><b id="ammo"></b></div>
+    <div id="speed"></div><div id="perf"></div>
+    <div id="controls">
+      <div id="look"></div>
+      <div id="stickZone"><div id="stick"><i></i></div></div>
+      <button data-hold="fire" class="fire">FIRE</button>
+      <button data-hold="fire" class="fire2" aria-label="Fire (left)">●</button>
+      <button data-hold="jump" class="jump">JUMP</button>
+      <button data-toggle="crouch" class="crouch">DUCK</button>
+      <button data-tap="reload" class="reload">RELOAD</button>
+      <button data-tap="switch" class="switch">SWAP</button>
+      <button data-tap="scope" class="scopeBtn" hidden>SCOPE</button>
+      <button data-hold="use" class="use" hidden>USE</button>
+      <button data-tap="inspect" class="inspect">LOOK</button>
+      <div id="nades"><button data-tap="he">HE</button><button data-tap="flash">FL</button><button data-tap="smoke">SM</button></div>
+    </div>
+    <button id="buyBtn">BUY</button>
+    <button id="pauseBtn" aria-label="Pause">❚❚</button>
+  </div>
+
+  <section id="buy" class="panel" hidden><header><h2>Buy</h2><b id="buyMoney"></b><button data-close>Close</button></header><div id="shop"></div></section>
+  <section id="board" class="panel" hidden><header><h2>Scoreboard</h2></header><table></table></section>
+
+  <section id="menu" class="screen">
+    <h1>BREACHPOINT</h1>
+    <p>5v5 bomb defusal. Plant, defuse, hop.</p>
+    <fieldset id="maps"><legend>Map</legend></fieldset>
+    <div class="row">
+      <label>Side <select id="side"><option value="T">Attackers</option><option value="CT">Defenders</option></select></label>
+      <label>Bots <select id="level"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
+      <label>Graphics <select id="quality"><option value="high">High</option><option value="low">Low</option></select></label>
+    </div>
+    <button id="play" class="primary">PLAY</button>
+    <button id="settingsBtn">Settings</button>
+  </section>
+
+  <section id="settings" class="screen" hidden>
+    <h2 id="settingsTitle">Settings</h2>
+    <label>Look sensitivity <input type="range" data-set="sensitivity" min="0.3" max="3" step="0.1"></label>
+    <label>Field of view <input type="range" data-set="fov" min="60" max="95" step="1"></label>
+    <label>Volume <input type="range" data-set="volume" min="0" max="1" step="0.05"></label>
+    <label><input type="checkbox" data-set="assist"> Aim assist (slower look over enemies)</label>
+    <label><input type="checkbox" data-set="autoFire"> Auto fire when on target</label>
+    <label><input type="checkbox" data-set="autoStrafe"> Easy bunny hop (turn to air strafe)</label>
+    <label><input type="checkbox" data-set="perf"> Show FPS and draw calls</label>
+    <button id="back" class="primary">Back</button>
+    <button id="quit" hidden>Quit match</button>
+  </section>
+
+  <section id="loading" class="screen" hidden><h2>Building map…</h2><p>Generating textures and baking light</p></section>
+  <section id="finish" class="screen" hidden><h1></h1><p></p><button id="again" class="primary">Main menu</button></section>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

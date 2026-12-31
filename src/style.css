@@ -1,0 +1,82 @@
+* { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #0c1016; color: #f2efe6; font: 14px system-ui, sans-serif; touch-action: none; }
+[hidden] { display: none !important; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; }
+#hud, #controls, #look { position: fixed; inset: 0; }
+#hud { text-shadow: 0 1px 3px #000; }
+#hud > :not(#controls):not(button) { pointer-events: none; }
+button, select { font: inherit; color: inherit; background: #222b37; border: 1px solid #ffffff38; border-radius: 8px; padding: 8px 16px; touch-action: manipulation; }
+button.primary { background: #d98a1f; color: #16100a; font-weight: 800; border: 0; }
+.screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; padding: 12px; overflow: auto; background: linear-gradient(#0d131ef2, #241a10f2); touch-action: pan-y; z-index: 5; }
+.screen h1 { font-size: clamp(30px, 8vh, 56px); letter-spacing: .14em; color: #ffc35a; }
+.screen label { display: flex; gap: 8px; align-items: center; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+#maps { border: 0; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+#maps legend { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+#maps label { display: block; border: 2px solid #ffffff30; border-radius: 10px; padding: 8px 12px; width: 150px; }
+#maps label:has(:checked) { border-color: #ffc35a; background: #ffc35a1f; }
+#maps input { position: absolute; opacity: 0; }
+#maps label:has(:focus-visible) { outline: 2px solid #fff; }
+#maps small { display: block; opacity: .7; }
+#play { font-size: 20px; padding: 10px 60px; }
+
+#radar { position: absolute; left: max(8px, env(safe-area-inset-left)); top: 8px; width: min(130px, 30vh); height: min(130px, 30vh); background: #000a; border-radius: 10px; }
+#top { position: absolute; top: 6px; left: 50%; translate: -50%; display: flex; gap: 14px; align-items: center; background: #0009; padding: 4px 14px; border-radius: 8px; font-size: 18px; }
+#scoreUs { color: #6cc4ff; } #scoreThem { color: #ff8a65; }
+#timer { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+#timer.planted { color: #ff4a3d; }
+#feed { position: absolute; right: 56px; top: 8px; text-align: right; font-size: 12px; }
+#feed div { background: #0009; border-radius: 4px; padding: 2px 8px; margin-bottom: 3px; }
+#banner { position: absolute; top: 17%; width: 100%; text-align: center; transition: opacity .4s; }
+#banner h2 { font-size: 30px; letter-spacing: .1em; }
+#cross { position: absolute; left: 50%; top: 50%; --gap: 4px; }
+#cross i { position: absolute; background: #5dff8a; box-shadow: 0 0 2px #000; width: 2px; height: 7px; left: -1px; }
+#cross i:nth-child(1) { bottom: var(--gap); }
+#cross i:nth-child(2) { top: var(--gap); }
+#cross i:nth-child(n+3) { width: 7px; height: 2px; top: -1px; left: auto; }
+#cross i:nth-child(3) { right: var(--gap); }
+#cross i:nth-child(4) { left: var(--gap); }
+#hitmark { position: absolute; left: 50%; top: 50%; translate: -50% -50%; font-size: 26px; opacity: 0; }
+#hurt { position: absolute; left: 50%; top: 50%; width: 40px; height: 200px; margin: -100px 0 0 -20px; color: #ff2d20; font-size: 30px; text-align: center; opacity: 0; }
+#vignette { position: absolute; inset: 0; box-shadow: inset 0 0 90px 30px #b00; opacity: 0; }
+#flashbang { position: absolute; inset: 0; background: #fff; opacity: 0; z-index: 2; }
+#scope { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent 0 39vh, #000 39.5vh); }
+#scope::before, #scope::after { content: ''; position: absolute; background: #000; left: 0; right: 0; top: 50%; height: 1px; }
+#scope::after { left: 50%; right: auto; top: 0; bottom: 0; width: 1px; height: auto; }
+#prompt { position: absolute; bottom: 30%; width: 100%; text-align: center; font-weight: 700; }
+#progress { position: absolute; bottom: 25%; left: 35%; width: 30%; height: 8px; background: #0009; border-radius: 4px; }
+#progress i { display: block; height: 100%; background: #ffc35a; border-radius: 4px; }
+#stats { position: absolute; bottom: 6px; left: 34%; display: flex; gap: 14px; font-size: 18px; font-weight: 800; }
+#money { color: #7ee787; }
+#gun { position: absolute; bottom: 6px; right: 34%; text-align: right; }
+#gun b { font-size: 22px; display: block; font-variant-numeric: tabular-nums; }
+#speed { position: absolute; bottom: 36px; width: 100%; text-align: center; font-size: 11px; opacity: .75; }
+#perf { position: absolute; left: 80px; top: calc(min(130px, 30vh) + 16px); font: 11px monospace; white-space: pre; }
+
+#stickZone { position: absolute; left: 0; bottom: 0; width: 34%; height: 65%; }
+#stick { position: absolute; width: 110px; height: 110px; left: 40px; bottom: 24px; border: 2px solid #ffffff50; border-radius: 50%; background: #ffffff12; pointer-events: none; }
+#stick i { position: absolute; width: 46px; height: 46px; left: 30px; top: 30px; border-radius: 50%; background: #ffffff80; }
+#controls button { position: absolute; width: 58px; height: 58px; border-radius: 50%; padding: 0; font-size: 10px; font-weight: 800; background: #10182070; border: 2px solid #ffffff55; touch-action: none; }
+#controls button.on { background: #ffffff66; }
+#controls .fire { width: 82px; height: 82px; right: 112px; bottom: 82px; font-size: 14px; background: #c0392b80; }
+#controls .fire2 { left: 14px; top: 44%; }
+#controls .jump { right: 30px; bottom: 98px; }
+#controls .crouch { right: 30px; bottom: 26px; }
+#controls .reload { right: 112px; bottom: 12px; }
+#controls .switch { right: 212px; bottom: 22px; }
+#controls .scopeBtn { right: 28px; bottom: 170px; }
+#controls .use { right: 212px; bottom: 100px; background: #d98a1fb0; }
+#controls .inspect { right: 214px; top: 8px; width: 44px; height: 44px; }
+#nades { position: absolute; right: 8px; top: 30%; }
+#nades button { position: static !important; display: block; margin-bottom: 6px; width: 44px !important; height: 44px !important; }
+#buyBtn { position: absolute; left: max(8px, env(safe-area-inset-left)); top: calc(min(130px, 30vh) + 16px); z-index: 1; }
+#pauseBtn { position: absolute; right: 8px; top: 6px; padding: 8px 12px; z-index: 1; }
+
+.panel { position: fixed; inset: 6% 8%; background: #101722f4; border: 1px solid #ffffff30; border-radius: 14px; padding: 12px; overflow: auto; touch-action: pan-y; z-index: 4; }
+.panel header { display: flex; gap: 14px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+#shop { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+#shop button { text-align: left; }
+#shop button:disabled { opacity: .35; }
+#shop small { display: block; color: #7ee787; }
+table { width: 100%; border-collapse: collapse; }
+td, th { padding: 3px 8px; text-align: left; }
