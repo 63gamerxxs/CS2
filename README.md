@@ -1,34 +1,21 @@
 # Breachpoint
 
-A 5v5 bomb-defusal FPS for phones (landscape), in the style of classic tactical shooters. Original maps, art, characters and sounds, all generated in code. Single player with bots.
+A native 5v5 tactical FPS for Android, written in **C#** with **Godot 4.4 (.NET)**. No WebView, no web code. Maps, textures, models and sounds are all generated in code.
 
-## Play
-- **Android:** open the latest run under *Actions → Build*, download `breachpoint-debug-apk`, unzip and install the APK.
-- **Browser:** `npm install && npm run dev`
+## Modes
+- **Competitive**: bomb defusal with bots, economy, halftime.
+- **Deathmatch**: instant respawn with bots.
+- **Practice alone**: no bots, free weapons, unlimited ammo, target dummies.
+- **Aim trainer**: flick, tracking and reaction drills with saved best scores.
 
-Desktop keys: WASD, mouse, Space (hold to bunny hop), Ctrl/C crouch, R reload, Q or 1-3 swap, right click scope, E plant/defuse, G/H/J grenades, B buy, Tab scores, F inspect. On touch, tap the score for the scoreboard.
+## Controls
+Touch: left side moves, right side looks, on-screen buttons for the rest.
+Keyboard: WASD, mouse, Space, Ctrl/C, R, E, B (buy), Q, F, 1-7, Tab, Esc.
 
-## What's in it
-- Maps: Saffron Court, Sandgate, Depot 9, Frostline
-- Weapons: knife, 2 pistols, SMG, shotgun, 2 rifles, sniper; HE, flash and smoke grenades
-- Rounds, economy, armor, defuse kit, half-time swap, first to 9
-- Movement with air strafing and bunny hopping
+## Build
+The **Build** workflow compiles the C#, runs the bot self test and uploads `breachpoint-apk`.
+Locally: open the folder in Godot 4.4.1 .NET, or run `dotnet build && godot -- --selftest`.
+The APK is debug-signed and arm64 only. Godot's C# Android export is marked experimental.
 
-## Techniques
-| Technique | Where |
-|---|---|
-| Frustum culling | level split into 16 chunks, each with its own bounding sphere (`world.js`) |
-| Occlusion culling | cached potentially visible set from wall sight lines (`nav.js`) |
-| Draw call batching | merged chunk meshes on one material; merged gun and soldier parts |
-| Level of detail | props per chunk, soldiers (rigged, low poly, impostor) |
-| Billboard impostors | distant soldiers and the tree line (`models.js`) |
-| Light baking | sun shadows, ambient occlusion and lamps into a lightmap at map load |
-| Object pooling | tracers, particles, decals, casings, audio voices |
-| Mesh quantization | 16-bit positions and UVs, 8-bit colours for level geometry |
-| Trim sheets | one 8-strip texture per map (`textures.js`) |
-| Tree shaking | named ES imports, bundled by Vite |
-| Audio synthesis | every sound computed at start-up (`audio.js`) |
-| Procedural generation | textures, wall dressing, props, models |
-
-## Checks
-`npm test` covers map connectivity, visibility culling, movement and match rules. CI runs tests, the web build and the Android debug APK.
+## Code
+`src/Data.cs` weapons and settings, `Maps.cs` maps and movement, `World.cs` rendering and light baking, `Models.cs` guns and soldiers, `Game.cs` and `Bots.cs` gameplay, `Hud.cs` and `Menu.cs` interface.

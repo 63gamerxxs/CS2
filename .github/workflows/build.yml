@@ -8,34 +8,52 @@ on:
 permissions:
   contents: read
 
+env:
+  GODOT: 4.4.1-stable
+  GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
+  GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+  GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+
 jobs:
-  build:
+  android:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-dotnet@v4
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web-build
-          path: dist
+          dotnet-version: |
+            8.0.x
+            9.0.x
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
-      - name: Generate Android project
-        run: node scripts/android-setup.mjs
-      - name: Build debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+          java-version: 17
+      - name: Install Godot (.NET) and export templates
+        run: |
+          base=https://github.com/godotengine/godot-builds/releases/download/$GODOT
+          curl -fsSL -o /tmp/godot.zip $base/Godot_v${GODOT}_mono_linux_x86_64.zip
+          curl -fsSL -o /tmp/templates.tpz $base/Godot_v${GODOT}_mono_export_templates.tpz
+          unzip -q /tmp/godot.zip -d "$HOME/godot"
+          dir="$HOME/.local/share/godot/export_templates/${GODOT/-/.}.mono"
+          mkdir -p "$dir" /tmp/tpz && unzip -q /tmp/templates.tpz -d /tmp/tpz && mv /tmp/tpz/templates/* "$dir"
+          echo "BIN=$(find "$HOME/godot" -name 'Godot_v*.x86_64' | head -1)" >> "$GITHUB_ENV"
+      - name: Compile C# and run the self test
+        run: |
+          dotnet build
+          "$BIN" --headless --import
+          "$BIN" --headless --fixed-fps 60 -- --selftest 2>&1 | tee selftest.log
+          grep -q "SELFTEST PASSED" selftest.log
+      - name: Export the Android app
+        run: |
+          keytool -genkeypair -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" -alias androiddebugkey -storepass android -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug"
+          mkdir -p "$HOME/.config/godot" build
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > "$HOME/.config/godot/editor_settings-4.4.tres"
+          "$BIN" --headless --export-debug Android build/breachpoint.apk
+          test -s build/breachpoint.apk
+          unzip -l build/breachpoint.apk | grep -E "Breachpoint.dll|libgodot"
       - uses: actions/upload-artifact@v4
         with:
-          name: breachpoint-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: breachpoint-apk
+          path: build/breachpoint.apk
           if-no-files-found: error
