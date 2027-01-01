@@ -1,61 +1,28 @@
-name: Build
-
+name: Build APK
 on:
   push:
-  pull_request:
   workflow_dispatch:
-
-permissions:
-  contents: read
-
-env:
-  GODOT: 4.4.1-stable
-  GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
-  GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
-  GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
-
 jobs:
-  android:
+  apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: |
-            8.0.x
-            9.0.x
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - name: Install Godot (.NET) and export templates
+      - name: Desktop selftest (bots play every map, touch controls)
         run: |
-          base=https://github.com/godotengine/godot-builds/releases/download/$GODOT
-          curl -fsSL -o /tmp/godot.zip $base/Godot_v${GODOT}_mono_linux_x86_64.zip
-          curl -fsSL -o /tmp/templates.tpz $base/Godot_v${GODOT}_mono_export_templates.tpz
-          unzip -q /tmp/godot.zip -d "$HOME/godot"
-          dir="$HOME/.local/share/godot/export_templates/${GODOT/-/.}.mono"
-          mkdir -p "$dir" /tmp/tpz && unzip -q /tmp/templates.tpz -d /tmp/tpz && mv /tmp/tpz/templates/* "$dir"
-          echo "BIN=$(find "$HOME/godot" -name 'Godot_v*.x86_64' | head -1)" >> "$GITHUB_ENV"
-      - name: Compile C# and run the self test
+          sudo apt-get update -qq && sudo apt-get install -y -qq libegl-dev libgles-dev
+          cmake -S native -B /tmp/desktop -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -g"
+          cmake --build /tmp/desktop -j
+          ctest --test-dir /tmp/desktop --output-on-failure
+      - name: Build the APK
         run: |
-          dotnet build
-          "$BIN" --headless --import
-          "$BIN" --headless --fixed-fps 60 -- --selftest 2>&1 | tee selftest.log
-          grep -q "SELFTEST PASSED" selftest.log
-      - name: Export the Android app
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
+          native/build-apk.sh
+      - name: Check the APK holds the game
         run: |
-          keytool -genkeypair -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" -alias androiddebugkey -storepass android -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug"
-          mkdir -p "$HOME/.config/godot" build
-          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > "$HOME/.config/godot/editor_settings-4.4.tres"
-          "$BIN" --headless --export-debug Android build/breachpoint.apk 2>&1 | tee export.log
-          test -s build/breachpoint.apk
-          ! grep -E "^ERROR: (Export|System\.)" export.log
-          # the game is useless without its compiled C#
-          unzip -l build/breachpoint.apk | grep "Breachpoint.dll"
+          unzip -l native/breachpoint.apk | tee /tmp/list
+          grep -q lib/arm64-v8a/libbreachpoint.so /tmp/list
+          grep -q lib/armeabi-v7a/libbreachpoint.so /tmp/list
       - uses: actions/upload-artifact@v4
         with:
           name: breachpoint-apk
-          path: build/breachpoint.apk
-          if-no-files-found: error
+          path: native/breachpoint.apk
