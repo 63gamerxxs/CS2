@@ -14,7 +14,7 @@ struct Audio {
     struct Comb { std::vector<float> b; int i = 0; float fb = .8f, damp = 0; float run(float x) { float y = b[i]; damp = y * .6f + damp * .4f; b[i] = x + damp * fb; i = (i + 1) % b.size(); return y; } } comb[2][4];
     struct Pass { std::vector<float> b; int i = 0; float run(float x) { float y = b[i], out = y - x; b[i] = x + y * .5f; i = (i + 1) % b.size(); return out; } } pass[2][2];
     std::mutex lock;
-    float wet = .2f, master = .8f, sfx = 1, steps = 1, ui = .7f;
+    float wet = .2f, master = .8f, sfx = 1, steps = 1, ui = .7f, stereo = .8f;
     V3 ear; float earYaw = 0; int next = 0;
 
     void init() {
@@ -59,7 +59,7 @@ struct Audio {
         if (at) {
             V3 d = *at - ear; float dist = std::hypot(d.x, d.z);
             vol /= 1 + dist * .11f; lp = clampf(1.15f - dist / 45, .18f, 1);   // distant sounds lose their highs
-            if (dist > .5f) pan = clampf((d.x * std::cos(earYaw) - d.z * std::sin(earYaw)) / dist, -1, 1) * .8f;
+            if (dist > .5f) pan = clampf((d.x * std::cos(earYaw) - d.z * std::sin(earYaw)) / dist, -1, 1) * stereo;
         }
         auto it = bank.find(n); if (vol < .01f || it == bank.end()) return;
         std::lock_guard<std::mutex> g(lock);

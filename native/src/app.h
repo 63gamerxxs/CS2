@@ -102,7 +102,7 @@ struct App {
     void frame(float dt, int w, int h, GLuint target = 0) {
         dt = std::min(dt, .05f); time += dt; if (dt > 0) fps += (1 / dt - fps) * .05f;
         ui.W = (float)w; ui.H = (float)h; ui.u = h / 720.f; ui.hits.clear();
-        audio.master = set("vol_master"); audio.sfx = set("vol_sfx"); audio.steps = set("vol_steps"); audio.ui = set("vol_ui");
+        audio.master = set("vol_master"); audio.sfx = set("vol_sfx"); audio.steps = set("vol_steps"); audio.ui = set("vol_ui"); audio.stereo = set("stereo");
         if (game && (screen == MATCH || screen == BUY || screen == SCORES)) { held(); game->step(dt, pad); }
         if (game) render.draw(*game, set, w, h, target, dt);
         else {
@@ -157,8 +157,8 @@ struct App {
     void settings() {
         float u = ui.u; ui.rect(0, 0, ui.W, ui.H, {.02f, .03f, .045f, .82f});
         ui.text("SETTINGS", 40 * u, 24 * u, 30 * u);
-        const char* tabs[] = {"Video", "Audio", "Game", "Crosshair", "Controls"};
-        for (int i = 0; i < 5; i++) { std::string t = tabs[i]; ui.button(40 * u + i * 160 * u, 72 * u, 150 * u, 42 * u, t, [this, t] { tab = t; audio.play("click"); }, tab == t); }
+        const char* tabs[] = {"Game", "Controls", "Audio", "Video", "Graphics", "Crosshair", "Viewmodel"};
+        for (int i = 0; i < 7; i++) { std::string t = tabs[i]; ui.button(40 * u + i * 158 * u, 72 * u, 150 * u, 42 * u, t, [this, t] { tab = t; audio.play("click"); }, tab == t); }
         std::vector<const Settings::Def*> list; for (auto& d : Settings::defs()) if (tab == d.tab) list.push_back(&d);
         int rows = (int)(list.size() + 1) / 2; float colW = (ui.W - 100 * u) / 2, rowH = std::min(72 * u, (ui.H - 240 * u) / std::max(1, rows));
         for (size_t i = 0; i < list.size(); i++) {
@@ -232,7 +232,7 @@ struct App {
     void crosshair(float cx, float cy, float spread) {
         static const Col cols[6] = {{.3f, 1, .35f}, {1, .95f, .2f}, {.25f, .95f, 1}, {1, .25f, .2f}, {1, 1, 1}, {1, .4f, .85f}};
         float u = ui.u, len = set("ch_size") * u, t = set("ch_thick") * u, gap = set("ch_gap") * u + (set("ch_dynamic") > 0 ? spread : 0);
-        Col c = cols[(int)set("ch_color")].alpha(set("ch_alpha"));
+        int pick = (int)set("ch_color"); Col c = (pick < 6 ? cols[pick] : Col{set("ch_r") / 255, set("ch_g") / 255, set("ch_b") / 255}).alpha(set("ch_alpha"));
         auto bar = [&](float x, float y, float w, float h) { if (set("ch_outline") > 0) ui.rect(x - u, y - u, w + 2 * u, h + 2 * u, {0, 0, 0, c.a * .8f}); ui.rect(x, y, w, h, c); };
         bar(cx - gap - len, cy - t / 2, len, t); bar(cx + gap, cy - t / 2, len, t); bar(cx - t / 2, cy - gap - len, t, len); bar(cx - t / 2, cy + gap, t, len);
         if (set("ch_dot") > 0) bar(cx - t / 2, cy - t / 2, t, t);
@@ -270,12 +270,13 @@ struct App {
         }
         if (me.scope && w.kind == SNIPER && me.alive) {
             float r = H * .46f; ui.disc(cx, cy, W, {0, 0, 0, 1}, r);
-            ui.rect(cx - r, cy - u, r * 2, 2 * u, {0, 0, 0, .9f}); ui.rect(cx - u, cy - r, 2 * u, r * 2, {0, 0, 0, .9f});
+            float t = set("sniper_width") * u; ui.rect(cx - r, cy - t, r * 2, t * 2, {0, 0, 0, .9f}); ui.rect(cx - t, cy - r, t * 2, r * 2, {0, 0, 0, .9f});
         } else if (me.alive) crosshair(cx, cy, (std::hypot(me.body.vel.x, me.body.vel.z) * 2.5f + (me.body.ground ? 0 : 22) + me.shotAnim * 9) * u);
         if (g.hitT > 0) for (float sx : {-1.f, 1.f}) for (float sy : {-1.f, 1.f}) ui.line(cx + sx * 8 * u, cy + sy * 8 * u, cx + sx * 18 * u, cy + sy * 18 * u, 3 * u, g.hitHead ? RED : WHITE);
         if (g.hurtT > 0) { float a = -g.hurtAngle - PI / 2; for (int i = -4; i <= 4; i++) { float p = a + i * .07f, q = p + .07f; ui.line(cx + std::cos(p) * 150 * u, cy + std::sin(p) * 150 * u, cx + std::cos(q) * 150 * u, cy + std::sin(q) * 150 * u, 12 * u, RED.alpha(g.hurtT)); } ui.rect(0, 0, W, H, {.6f, 0, 0, g.hurtT * .16f}); }
 
-        radar(112 * u, 112 * u, 96 * u);
+        float rs = 96 * u * set("radar_size"); radar(rs + 16 * u, rs + 16 * u, rs);
+        static const Col tints[5] = {WHITE, {.5f, 1, .55f}, {.55f, .75f, 1}, {1, .92f, .4f}, {1, .6f, .85f}}; const Col hud = tints[(int)set("hud_color")];
         // round clock with both teams' players either side
         if (g.mode != PRACTICE) {
             if (g.mode != AIM) { ui.rect(cx - 70 * u, 50 * u, 68 * u, 26 * u, PANEL); ui.rect(cx + 2 * u, 50 * u, 68 * u, 26 * u, PANEL); ui.text(std::to_string(g.score[2]), cx - 36 * u, 52 * u, 20 * u, TEAM_CT, 1); ui.text(std::to_string(g.score[1]), cx + 36 * u, 52 * u, 20 * u, TEAM_T, 1); }
@@ -283,7 +284,7 @@ struct App {
             ui.text(clockText(g.clock), cx, 14 * u, 26 * u, g.planted ? RED : WHITE, 1);
         }
         int n[3] = {0, 0, 0};
-        if (g.mode == COMPETITIVE || g.mode == DEATHMATCH) for (auto& a : g.actors) {
+        if (set("team_bar") > 0 && (g.mode == COMPETITIVE || g.mode == DEATHMATCH)) for (auto& a : g.actors) {
             float x = a.team == 2 ? cx - 110 * u - n[2]++ * 40 * u : cx + 74 * u + n[1]++ * 40 * u;
             ui.rect(x, 8 * u, 36 * u, 36 * u, (a.team == 1 ? TEAM_T : TEAM_CT).alpha(a.alive ? .85f : .18f));
             ui.text(a.name.substr(0, 1), x + 18 * u, 14 * u, 20 * u, a.alive ? Col{.08f, .08f, .08f} : DIM, 1, false);
@@ -302,15 +303,15 @@ struct App {
         }
 
         // money, health and armour, ammunition
-        if (g.mode != AIM) ui.text("$" + std::to_string(me.money), 20 * u, 228 * u, 24 * u, GREEN);
+        if (g.mode != AIM) ui.text("$" + std::to_string(me.money), 20 * u, rs * 2 + 36 * u, 24 * u, GREEN);
         ui.rect(cx - 270 * u, H - 54 * u, 210 * u, 44 * u, PANEL);
-        icon("health", cx - 248 * u, H - 32 * u, 10 * u, me.hp <= 25 ? RED : WHITE); icon("armor", cx - 126 * u, H - 32 * u, 10 * u, DIM);
-        ui.text(std::to_string(me.hp), cx - 230 * u, H - 48 * u, 28 * u, me.hp <= 25 ? RED : WHITE);
+        icon("health", cx - 248 * u, H - 32 * u, 10 * u, me.hp <= 25 ? RED : hud); icon("armor", cx - 126 * u, H - 32 * u, 10 * u, DIM);
+        ui.text(std::to_string(me.hp), cx - 230 * u, H - 48 * u, 28 * u, me.hp <= 25 ? RED : hud);
         ui.text(std::to_string(me.armor), cx - 72 * u, H - 42 * u, 19 * u, DIM, 2);
         ui.rect(cx - 258 * u, H - 16 * u, 186 * u * me.hp / 100, 3 * u, me.hp <= 25 ? RED : WHITE);
         ui.rect(cx + 60 * u, H - 54 * u, 210 * u, 44 * u, PANEL);
         if (w.kind != MELEE) {
-            int s = me.ammoSlot(); ui.text(std::to_string(me.mag[s]), cx + 150 * u, H - 50 * u, 32 * u, me.mag[s] <= w.mag / 5 ? RED : WHITE, 2);
+            int s = me.ammoSlot(); ui.text(std::to_string(me.mag[s]), cx + 150 * u, H - 50 * u, 32 * u, me.mag[s] <= w.mag / 5 ? RED : hud, 2);
             ui.text("/ " + std::to_string(me.reserve[s]), cx + 160 * u, H - 40 * u, 19 * u, DIM);
         } else ui.text(w.name, cx + 165 * u, H - 42 * u, 19 * u, WHITE, 1);
         if (me.reload > 0) { ui.text("RELOADING", cx, cy + 60 * u, 18 * u, WHITE, 1); ui.rect(cx - 70 * u, cy + 84 * u, 140 * u * (1 - me.reload / w.reload), 4 * u, ACCENT); }

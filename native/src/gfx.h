@@ -170,8 +170,8 @@ inline std::function<std::vector<uint8_t>(const char*)> asset;
 struct Image { int w = 0, h = 0; uint8_t* px = nullptr; Image(const char* name) { auto d = asset(name); int n; px = stbi_load_from_memory(d.data(), (int)d.size(), &w, &h, &n, 4); if (!px) { fprintf(stderr, "missing asset %s\n", name); abort(); } } ~Image() { stbi_image_free(px); } };
 inline void filtering(GLenum target, GLint wrap) { glGenerateMipmap(target); glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(target, GL_TEXTURE_WRAP_S, wrap); glTexParameteri(target, GL_TEXTURE_WRAP_T, wrap); }
 // A vertical strip of square photo textures, one per layer.
-inline GLuint surfaces(const char* name) {
-    Image im(name); GLuint t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+inline GLuint surfaces(const char* name, const char* alpha = nullptr) {
+    Image im(name); if (alpha) { Image a(alpha); for (int i = 0; i < im.w * im.h; i++) im.px[i * 4 + 3] = a.px[i * 4]; } GLuint t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D_ARRAY, t);
     glTexStorage3D(GL_TEXTURE_2D_ARRAY, 10, GL_RGBA8, im.w, im.w, LAYERS);
     glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, im.w, im.w, LAYERS, GL_RGBA, GL_UNSIGNED_BYTE, im.px);
     filtering(GL_TEXTURE_2D_ARRAY, GL_REPEAT); return t;
@@ -367,7 +367,7 @@ uniform sampler2D uSkin; in vec2 vUv;
 #else
 uniform mat4 uModel;
 #endif
-uniform vec3 uSunDir, uSunCol, uAmb, uBounce, uFog, uCam; uniform float uQuality, uShade, uScale, uBright;
+uniform vec3 uSunDir, uSunCol, uAmb, uBounce, uFog, uCam; uniform float uQuality, uShade, uScale, uBright, uRelief, uAO;
 out vec4 o;
 float pcf(sampler2DShadow s, vec4 p, float texel){ vec3 c=p.xyz/p.w*0.5+0.5; if(c.x<0.0||c.x>1.0||c.y<0.0||c.y>1.0||c.z>1.0) return 1.0; c.z-=0.0012;
  if(uQuality<1.5) return texture(s,c);
@@ -380,16 +380,22 @@ void main(){
  vec3 nl=normalize(vLN), w=pow(abs(nl),vec3(6.0)); w/=w.x+w.y+w.z;
  vec3 p=vL*uScale; int layer=int(vMat+0.5);
  if(layer==12){ o=vec4(vCol.rgb*1.15,1.0); return; }
- vec3 t=texture(uTex,vec3(p.zy,layer)).rgb*w.x+texture(uTex,vec3(p.xz,layer)).rgb*w.y+texture(uTex,vec3(p.xy,layer)).rgb*w.z;
- vec3 albedo=pow(vCol.rgb,vec3(2.2))*pow(t*2.0,vec3(2.0));
+ vec2 ux=p.zy, uy=p.xz, uz=p.xy; float cavity=1.0;
+ // parallax: recessed joints shift with the view, so bricks and paving stand out
+ if(uRelief>0.5 && (layer==1||layer==3||layer==4)){ vec3 e=normalize(uCam-vW);
+  float hx=texture(uNorm,vec3(ux,layer)).a, hy=texture(uNorm,vec3(uy,layer)).a, hz=texture(uNorm,vec3(uz,layer)).a;
+  ux-=e.zy/max(abs(e.x),0.35)*(1.0-hx)*0.06; uy-=e.xz/max(abs(e.y),0.35)*(1.0-hy)*0.06; uz-=e.xy/max(abs(e.z),0.35)*(1.0-hz)*0.06;
+  float h=hx*w.x+hy*w.y+hz*w.z; cavity=mix(0.35,1.0,smoothstep(0.45,0.95,h)); }
+ vec3 t=texture(uTex,vec3(ux,layer)).rgb*w.x+texture(uTex,vec3(uy,layer)).rgb*w.y+texture(uTex,vec3(uz,layer)).rgb*w.z;
+ vec3 albedo=pow(vCol.rgb,vec3(2.2))*pow(t*2.0,vec3(2.0))*cavity;
  // triplanar normal maps
- vec2 nx=texture(uNorm,vec3(p.zy,layer)).xy*2.0-1.0, ny=texture(uNorm,vec3(p.xz,layer)).xy*2.0-1.0, nz=texture(uNorm,vec3(p.xy,layer)).xy*2.0-1.0;
+ vec2 nx=texture(uNorm,vec3(ux,layer)).xy*2.0-1.0, ny=texture(uNorm,vec3(uy,layer)).xy*2.0-1.0, nz=texture(uNorm,vec3(uz,layer)).xy*2.0-1.0;
  vec3 bend=w.x*vec3(0.0,-nx.y,nx.x)+w.y*vec3(ny.x,0.0,-ny.y)+w.z*vec3(nz.x,-nz.y,0.0);
  N=normalize(mat3(uModel)*(nl+bend*0.9));
 #endif
  float ndl=max(dot(N,uSunDir),0.0), sh=1.0;
  if(uShade<0.0){ if(uQuality>0.5){ sh=min(pcf(uStatic,vS,1.0/2048.0), pcf(uMoving,vD,1.0/1024.0)); } } else sh=uShade;
- float ao=vCol.a; ao*=ao*0.5+0.5;
+ float ao=uAO>0.5?vCol.a:1.0; ao*=ao*0.5+0.5;
  vec3 hemi=mix(uBounce,uAmb,N.y*0.5+0.5);
  vec3 V=normalize(uCam-vW), H=normalize(V+uSunDir);
  float gloss = layer==11 ? 48.0 : layer==6 ? 28.0 : layer==1 ? 18.0 : 8.0;
@@ -416,7 +422,7 @@ static const char* SKY_FS = R"(precision mediump sampler3D; in vec2 v; uniform v
 float density(vec3 p, float h){ vec3 q=p*0.045+vec3(uTime*0.0016,0.0,uTime*0.0007); float f=texture(uNoise,q).r*0.66+texture(uNoise,q*2.7).r*0.27+texture(uNoise,q*6.1).r*0.07; return smoothstep(0.53,0.74,f-abs(h-0.35)*0.16); }
 void main(){ vec3 d=normalize(uFwd+uRight*v.x+uUp*v.y); vec3 c=mix(uLow,uTop,pow(clamp(d.y,0.0,1.0),0.55));
  float s=max(dot(d,uSunDir),0.0); c+=vec3(1.0,0.86,0.6)*(pow(s,900.0)*1.4+pow(s,24.0)*0.22);
- if(d.y>0.01){ // ray march through a cloud layer; one extra sample towards the sun shades each step
+ if(d.y>0.01 && uSteps>0){ // ray march through a cloud layer; one extra sample towards the sun shades each step
   float t0=4.0/(d.y+0.12), dt=t0*0.6/float(uSteps), seen=1.0; vec3 lit=vec3(0.0), shade=mix(uTop,vec3(0.62,0.64,0.70),0.6);
   float jitter=0.5+0.5*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
   for(int i=0;i<uSteps && seen>0.03;i++){ float h=(float(i)+jitter)/float(uSteps); vec3 p=d*(t0+h*t0*0.6); float a=density(p,h); if(a<=0.0) continue;

@@ -15,6 +15,8 @@ struct Renderer {
     ShadowMap still, moving;
     Mesh bomb, ball;
     ViewState view;
+    bool particles = true;
+    int aniso = 0;   // 0: the driver has no anisotropic filtering; -1: not applied yet
 
     void init() {   // also called again when Android hands us a fresh GL context
         lit = program(LIT_VS, LIT_FS); depth = program(DEPTH_VS, DEPTH_FS); sky = program(SKY_VS, SKY_FS); fx = program(FX_VS, FX_FS);
@@ -23,13 +25,14 @@ struct Renderer {
           glGenTextures(1, &noise); glBindTexture(GL_TEXTURE_3D, noise); glPixelStorei(GL_UNPACK_ALIGNMENT, 1); glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, 32, 32, 32, 0, GL_RED, GL_UNSIGNED_BYTE, n.data());
           for (GLenum k : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_3D, k, GL_LINEAR);
           for (GLenum k : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R}) glTexParameteri(GL_TEXTURE_3D, k, GL_REPEAT); }
-        tex = surfaces("color.jpg"); normals = surfaces("normal.jpg");
+        tex = surfaces("color.jpg"); normals = surfaces("normal.jpg", "height.jpg");
         glGenVertexArrays(1, &fxVao); glGenBuffers(1, &fxVbo); glBindVertexArray(fxVao); glBindBuffer(GL_ARRAY_BUFFER, fxVbo);
         for (int i = 0; i < 3; i++) glEnableVertexAttribArray(i);
         glVertexAttribPointer(0, 3, GL_FLOAT, 0, 36, (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, 0, 36, (void*)12); glVertexAttribPointer(2, 4, GL_FLOAT, 0, 36, (void*)20);
         glBindVertexArray(0);
         for (int t = 0; t < 2; t++) { soldiers[t] = {}; soldiers[t].load(t + 1); }
         bomb = {}; ball = {};
+        aniso = strstr((const char*)glGetString(GL_EXTENSIONS), "texture_filter_anisotropic") ? -1 : 0;
         held.clear(); world.reset(); loaded = nullptr; still = {}; moving = {}; fbo = color = zbuf = 0; fw = fh = 0;
     }
     void load(const Map& m, int quality) {
@@ -80,7 +83,7 @@ struct Renderer {
         V3 hips{J[HIPS].x, a.alive ? ankle + reach + drop : J[HIPS].y, J[HIPS].z};
         M4 B[BONES];
         B[HIPS] = M4::move(hips - J[HIPS]);
-        B[CHEST] = about(J[CHEST], B[HIPS].point(J[CHEST]), M4::rotY(swing * .12f) * M4::rotX(-(crouch * .25f + speed * .08f)));
+        B[CHEST] = about(J[CHEST], B[HIPS].point(J[CHEST]), M4::rotY(swing * .12f) * M4::rotX(-(.07f + crouch * .25f + speed * .08f)));
         float pitch = a.alive ? clampf(a.pitch, -.9f, .9f) : -.6f;
         B[HEAD] = about(J[HEAD], B[CHEST].point(J[HEAD]), M4::rotX(pitch * .6f));
         // both hands on the weapon: two-bone reach from each shoulder
@@ -93,10 +96,11 @@ struct Renderer {
         V3 hands[2] = {aim.point(grip), aim.point(fore)};
         for (int i = 0; i < 2; i++) {
             int up = i ? UPPER_L : UPPER_R;
-            s.reach(B, up, B[CHEST].point(J[up]), hands[i], {i ? -.7f : .8f, -1, .15f});
+            s.reach(B, up, B[CHEST].point(J[up]), hands[i], {i ? -.35f : .3f, -1, .1f});
             int thigh = i ? THIGH_L : THIGH_R, shin = thigh + 1;
-            B[thigh] = about(J[thigh], B[HIPS].point(J[thigh]), M4::rotX(th[i]));
-            B[shin] = about(J[shin], B[thigh].point(J[shin]), M4::rotX(th[i] + sh[i]));
+            V3 leg = s.end[shin] - J[thigh]; M4 in = M4::rotZ(-std::atan2(leg.x, -leg.y) * .7f);   // the model's rest pose stands too wide
+            B[thigh] = about(J[thigh], B[HIPS].point(J[thigh]), in * M4::rotX(th[i]));
+            B[shin] = about(J[shin], B[thigh].point(J[shin]), in * M4::rotX(th[i] + sh[i]));
         }
         float fall = a.alive ? 0 : std::min(1.f, a.dead * a.dead * 5);
         M4 root = M4::move(a.body.pos + V3{0, fall * .14f, 0}) * M4::rotY(a.yaw) * M4::rotX(fall * PI / 2);
@@ -123,13 +127,15 @@ struct Renderer {
 
     // `orbit` >= 0 draws the slow fly-over used behind the menus.
     void draw(Game& g, const Settings& set, int sw, int sh, GLuint screen, float dt, float orbit = -1) {
-        const Map& map = g.map; int quality = (int)set("shadows"); load(map, quality);
+        const Map& map = g.map; particles = set("particles") > 0;
+        if (aniso > 0 && aniso != (int)set("filtering")) { for (GLuint t : {tex, normals}) { glBindTexture(GL_TEXTURE_2D_ARRAY, t); glTexParameterf(GL_TEXTURE_2D_ARRAY, 0x84FE /* max anisotropy */, set("filtering") < 1 ? 1.f : set("filtering") < 2 ? 4.f : 16.f); } aniso = (int)set("filtering"); }
+        int quality = (int)set("shadows"); load(map, quality);
         float scale = set("render_scale"); target(std::max(64, (int)(sw * scale)), std::max(64, (int)(sh * scale)));
         Actor& me = g.me(); const Actor* watch = &me;
         if (!me.alive) for (auto& a : g.actors) if (a.alive && a.team == me.team) { watch = &a; break; }
 
         // camera
-        float aspect = sw / (float)sh, hfov = set("fov") * PI / 180;
+        int shape = (int)set("aspect"); float aspect = shape == 1 ? 4 / 3.f : shape == 2 ? 16 / 10.f : sw / (float)sh, hfov = set("fov") * PI / 180;
         if (watch->scope) { const Weapon& w = weapons()[watch->weapon()]; hfov = (w.zoom == 1 ? 45 : watch->scope == 1 ? 40 : 15) * PI / 180.f; }
         V3 eye = watch->eyePos(); V2 k = watch->kick();
         float yaw = watch->yaw + k.x * .5f, pitch = watch->pitch + k.y * .5f;
@@ -170,7 +176,7 @@ struct Renderer {
             glUniform1i(U(p, "uTex"), 0); glUniform1i(U(p, "uStatic"), 1); glUniform1i(U(p, "uMoving"), 2); glUniform1i(U(p, "uSkin"), 3); glUniform1i(U(p, "uNorm"), 4);
             auto v3 = [&](const char* n, V3 v) { glUniform3f(U(p, n), v.x, v.y, v.z); };
             v3("uSunDir", th.sunDir); v3("uSunCol", th.sun); v3("uAmb", th.amb); v3("uBounce", th.ground * .34f); v3("uFog", th.fog); v3("uCam", eye);
-            glUniform1f(U(p, "uQuality"), (float)quality); glUniform1f(U(p, "uShade"), -1); glUniform1f(U(p, "uBright"), set("brightness")); glUniform1f(U(p, "uScale"), .5f);
+            glUniform1f(U(p, "uQuality"), (float)quality); glUniform1f(U(p, "uShade"), -1); glUniform1f(U(p, "uBright"), set("brightness")); glUniform1f(U(p, "uScale"), .5f); glUniform1f(U(p, "uRelief"), set("relief")); glUniform1f(U(p, "uAO"), set("ao"));
             glUniformMatrix4fv(U(p, "uVP"), 1, 0, vp.m); glUniformMatrix4fv(U(p, "uSun"), 1, 0, still.vp.m); glUniformMatrix4fv(U(p, "uDyn"), 1, 0, moving.vp.m);
         }
         M4 id; drawn = 0;
@@ -192,7 +198,7 @@ struct Renderer {
         { const Theme& th = map.th; float t = std::tan(vfov / 2); V3 f = dirFrom(yaw, pitch), r = norm(cross(f, {0, 1, 0})), u = cross(r, f);
           auto v3 = [&](const char* n, V3 v) { glUniform3f(U(sky, n), v.x, v.y, v.z); };
           v3("uTop", th.skyTop); v3("uLow", th.skyLow); v3("uSunDir", th.sunDir); v3("uFwd", f); v3("uRight", r * (t * aspect)); v3("uUp", u * t);
-          glUniform1f(U(sky, "uBright"), set("brightness")); glUniform1f(U(sky, "uTime"), std::fmod(g.time + std::max(0.f, orbit), 3600.f)); glUniform1i(U(sky, "uSteps"), quality >= 2 ? 14 : quality == 1 ? 9 : 5);
+          glUniform1f(U(sky, "uBright"), set("brightness")); glUniform1f(U(sky, "uTime"), std::fmod(g.time + std::max(0.f, orbit), 3600.f)); glUniform1i(U(sky, "uSteps"), set("clouds") > 0 ? (quality >= 2 ? 14 : quality == 1 ? 9 : 5) : 0);
           glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_3D, noise); glUniform1i(U(sky, "uNoise"), 0); glBindVertexArray(0); glDrawArrays(GL_TRIANGLES, 0, 3); }
         glDepthMask(1); glDepthFunc(GL_LESS); glUseProgram(lit);
         effects(g, vp, viewM, orbit >= 0);
@@ -289,7 +295,7 @@ struct Renderer {
             V3 a = norm(cross(d.n, std::fabs(d.n.y) > .9f ? V3{1, 0, 0} : V3{0, 1, 0})), b = cross(d.n, a), p = d.p + d.n * .012f;
             sprite(p, a * .06f, b * .06f, {.05f, .04f, .03f}, .85f);
         }
-        for (auto& p : g.particles) sprite(p.p, r * p.size, u * p.size, {p.r, p.g, p.b}, clampf(p.t / p.max * 1.4f, 0, 1));
+        if (particles) for (auto& p : g.particles) sprite(p.p, r * p.size, u * p.size, {p.r, p.g, p.b}, clampf(p.t / p.max * 1.4f, 0, 1));
         flush(vp, false);
         V3 fwd{-viewM.m[2], -viewM.m[6], -viewM.m[10]};
         for (auto& t : g.tracers) { V3 side = norm(cross(t.b - t.a, fwd)) * .012f; V3 q[4] = {t.a - side, t.a + side, t.b + side, t.b - side}; static const float v[4] = {-.6f, .6f, .6f, -.6f};

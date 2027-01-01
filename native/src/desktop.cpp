@@ -26,6 +26,10 @@ static int selftest() {
         int kills = 0; for (auto& a : g.actors) kills += a.kills;
         printf("%s: rounds %d score %d-%d kills %d after %d s\n", maps()[m].name, g.round, g.score[1], g.score[2], kills, frames / 60);
         if (g.score[1] + g.score[2] < 2 || kills < 5) { puts("FAIL: bots are not playing"); return 1; }
+        for (int i = 0; i < 25; i++) for (float dx : {-.8f, 0.f, .8f}) {   // no one can be shot from the other spawn
+            V3 a = Map::center(SPAWN[0][i / 5][0], SPAWN[0][i / 5][1]) + V3{dx, 1.6f, 0}, b = Map::center(SPAWN[1][i % 5][0], SPAWN[1][i % 5][1]) + V3{-dx, 1.6f, 0};
+            if (maps()[m].sight(a, b)) { puts("FAIL: the spawns can see each other"); return 1; }
+        }
         for (int k = 0; k < 5; k++) for (int t = 0; t < 2; t++) {   // every spawn reaches both bomb sites
             V3 s = Map::center(SPAWN[t][k][0], SPAWN[t][k][1]);
             for (const char* site : {"A", "B"}) if (maps()[m].path(s, maps()[m].randomCell(site)).empty()) { puts("FAIL: a site is unreachable"); return 1; }

@@ -22,7 +22,7 @@ jobs:
           unzip -l native/breachpoint.apk | tee /tmp/list
           grep -q lib/arm64-v8a/libbreachpoint.so /tmp/list
           grep -q lib/armeabi-v7a/libbreachpoint.so /tmp/list
-          for a in color.jpg normal.jpg soldier1.bin soldier2.bin soldier1.jpg soldier2.jpg; do grep -q "assets/$a" /tmp/list; done
+          for a in color.jpg normal.jpg height.jpg soldier1.bin soldier2.bin soldier1.jpg soldier2.jpg; do grep -q "assets/$a" /tmp/list; done
       - uses: actions/upload-artifact@v4
         with:
           name: breachpoint-apk

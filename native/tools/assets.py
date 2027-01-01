@@ -17,10 +17,10 @@ def poly(n): return (f'PolyHaven/{n}/{n}_diff_1k.jpg', f'PolyHaven/{n}/{n}_nor_g
 LAYERS = [(poly('coast_sand_01'), 1), (amb('PavingStones038'), 1), (poly('plaster_grey_04'), 1), (amb('Bricks060'), 1), (amb('Bricks051'), .9),
           (amb('Wood048'), 1), (amb('Metal041A'), 1), (amb('PaintedPlaster004'), .6), (amb('Fabric019'), 1), (amb('Concrete034'), .35),
           (poly('leafy_grass'), 1), (amb('Metal032'), .5), (None, 0)]
-color, normal = [], []
+color, normal, height = [], [], []
 for files, strength in LAYERS:
     if not files:
-        color.append(np.full((S, S, 3), 128, np.uint8)); normal.append(np.tile(np.uint8([128, 128, 255]), (S, S, 1))); continue
+        color.append(np.full((S, S, 3), 128, np.uint8)); normal.append(np.tile(np.uint8([128, 128, 255]), (S, S, 1))); height.append(np.full((S, S), 255, np.uint8)); continue
     c = np.asarray(Image.open(os.path.join(TEX, files[0])).convert('RGB').resize((S, S), Image.LANCZOS), np.float32) / 255
     lin = c ** 2.2
     lum = lin @ np.float32([.2126, .7152, .0722])
@@ -29,6 +29,9 @@ for files, strength in LAYERS:
     ratio = 1 + (np.clip(ratio, 0, 3.9) - 1) * strength
     color.append(np.uint8(np.clip(np.sqrt(ratio) * 127.5, 0, 255)))
     normal.append(np.asarray(Image.open(os.path.join(TEX, files[1])).convert('RGB').resize((S, S), Image.LANCZOS)))
+    ao = os.path.join(TEX, files[0].replace('_Color.jpg', '_AmbientOcclusion.jpg').replace('_diff_1k', '_ao_1k'))
+    height.append(np.asarray(Image.open(ao).convert('L').resize((S, S), Image.LANCZOS)) if os.path.exists(ao) else np.full((S, S), 255, np.uint8))
+Image.fromarray(np.vstack(height)).save(f'{out}/height.jpg', quality=88)
 Image.fromarray(np.vstack(color)).save(f'{out}/color.jpg', quality=88)
 Image.fromarray(np.vstack(normal)).save(f'{out}/normal.jpg', quality=90)
 
@@ -153,7 +156,10 @@ def soldier(team):
     if floor is None: floor = min(x[0][1] for x in verts)
     top = max(x[0][1] for x in verts)
     k = 1.8 / (top - floor)   # MakeHuman units to metres; the model faces +z and the game -z
-    def conv(p): return np.float32([-p[0] * k, (p[1] - floor) * k, -p[2] * k])
+    def conv(p):   # broader shoulders and narrower hips than the averaged base body
+        y = (p[1] - floor) * k
+        wide = 1 + .14 * np.exp(-((y - 1.4) / .14) ** 2) - .09 * np.exp(-((y - .93) / .14) ** 2)
+        return np.float32([-p[0] * k * wide, y, -p[2] * k])
     rec = np.zeros(len(verts), dtype=[('p', '<f4', 3), ('n', '<f4', 3), ('uv', '<f4', 2), ('c', 'u1', 4), ('bone', 'u1', 2), ('w', 'u1', 2)])
     for i, (p, n, uv, tint, order, ww) in enumerate(verts):
         rec[i] = (conv(p), (-n[0], n[1], -n[2]), uv, tint + [255], order, np.round(ww * 255))
