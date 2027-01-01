@@ -185,8 +185,47 @@ struct App {
             ui.rect(px + 4 * u, py + 3 * u, w - 8 * u, h - 6 * u, PANEL);
             ui.text(x.name, px + 14 * u, py + 10 * u, 19 * u, x.side == 1 ? TEAM_T : x.side == 2 ? TEAM_CT : WHITE);
             ui.text("$" + std::to_string(x.price), px + w - 16 * u, py + 10 * u, 17 * u, GREEN, 2);
+            gunIcon(i + 1, px + w / 2, py + h / 2 + 2 * u, w * .6f, h - 66 * u, WHITE);
             ui.text("DMG " + std::to_string((int)x.damage) + "   RPM " + std::to_string((int)x.rpm) + "   MAG " + std::to_string(x.mag), px + 14 * u, py + h - 28 * u, 14 * u, DIM);
         }
+    }
+
+    // ---- icons ------------------------------------------------------------------
+    std::map<int, std::vector<V2>> art;   // each gun's side view, cut once from its own 3D model
+    void gunIcon(int wi, float cx, float cy, float w, float h, Col c) {
+        auto& t = art[wi];
+        if (t.empty()) {
+            gfx::Builder body, mag, bolt; gfx::gun(weapons()[wi], body, mag, bolt);
+            V2 lo{1e9f, 1e9f}, hi{-1e9f, -1e9f};
+            for (auto* b : {&body, &mag, &bolt}) for (size_t i = 0; i + 2 < b->v.size(); i += 3) {
+                V2 p[3]; for (int k = 0; k < 3; k++) p[k] = {-b->v[i + k].p.z, -b->v[i + k].p.y};
+                if (std::fabs((p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x)) < 4e-5f) continue;   // too thin to show
+                for (V2 q : p) { t.push_back(q); lo = {std::min(lo.x, q.x), std::min(lo.y, q.y)}; hi = {std::max(hi.x, q.x), std::max(hi.y, q.y)}; }
+            }
+            V2 size{hi.x - lo.x, hi.y - lo.y};
+            for (V2& q : t) q = {q.x - lo.x - size.x / 2, q.y - lo.y - size.y / 2};
+            t.push_back(size);
+        }
+        V2 size = t.back(); float k = std::min(w / size.x, h / size.y);
+        for (size_t i = 0; i + 3 < t.size(); i += 3) ui.tri({cx + t[i].x * k, cy + t[i].y * k}, {cx + t[i + 1].x * k, cy + t[i + 1].y * k}, {cx + t[i + 2].x * k, cy + t[i + 2].y * k}, c);
+    }
+    // drawn from shapes inside a box of half-size s
+    void icon(const std::string& id, float x, float y, float s, Col c) {
+        auto P = [&](float a, float b) { return V2{x + a * s, y + b * s}; };
+        auto L = [&](float a, float b, float d, float e) { ui.line(x + a * s, y + b * s, x + d * s, y + e * s, s * .2f, c); };
+        auto R = [&](float a, float b, float w, float h) { ui.rect(x + a * s, y + b * s, w * s, h * s, c); };
+        auto arc = [&](float ox, float oy, float r, float from, float to) { for (int i = 0; i < 12; i++) { float a = from + (to - from) * i / 12, b = from + (to - from) * (i + 1) / 12; L(ox + std::cos(a) * r, oy + std::sin(a) * r, ox + std::cos(b) * r, oy + std::sin(b) * r); } };
+        if (id == "fire") for (float a : {-.6f, 0.f, .6f}) { R(a - .2f, -.25f, .4f, 1.05f); ui.tri(P(a - .2f, -.25f), P(a, -.85f), P(a + .2f, -.25f), c); }
+        else if (id == "jump" || id == "crouch") { float f = id == "jump" ? 1 : -1; for (float o : {-.45f, .25f}) { L(-.7f, (o + .35f) * f, 0, (o - .25f) * f); L(0, (o - .25f) * f, .7f, (o + .35f) * f); } }
+        else if (id == "aim") { arc(0, 0, .65f, 0, TAU); L(0, -1, 0, -.35f); L(0, .35f, 0, 1); L(-1, 0, -.35f, 0); L(.35f, 0, 1, 0); }
+        else if (id == "reload") { arc(0, 0, .7f, .2f, TAU - .7f); ui.tri(P(.25f, -.75f), P(.95f, -.5f), P(.4f, -.05f), c); }
+        else if (id == "switch") { L(-.8f, -.35f, .5f, -.35f); ui.tri(P(.4f, -.7f), P(.95f, -.35f), P(.4f, 0), c); L(-.5f, .45f, .8f, .45f); ui.tri(P(-.4f, .1f), P(-.95f, .45f), P(-.4f, .8f), c); }
+        else if (id == "use") { for (int i = 0; i < 4; i++) R(-.55f + i * .3f, i == 0 || i == 3 ? -.55f : -.85f, .22f, 1.1f); R(-.55f, .1f, 1.12f, .7f); L(-.5f, .55f, -.95f, 0); }
+        else if (id == "buy") { L(-.95f, -.65f, -.6f, -.65f); L(-.6f, -.65f, -.3f, .35f); L(-.3f, .35f, .65f, .35f); L(.65f, .35f, .9f, -.35f); L(-.5f, -.35f, .9f, -.35f); ui.disc(x - .2f * s, y + .72f * s, s * .18f, c); ui.disc(x + .52f * s, y + .72f * s, s * .18f, c); }
+        else if (id == "look") { arc(0, .55f, 1.05f, PI * 1.18f, PI * 1.82f); arc(0, -.55f, 1.05f, PI * .18f, PI * .82f); ui.disc(x, y, s * .32f, c); }
+        else if (id == "health") { R(-.3f, -1, .6f, 2); R(-1, -.3f, .7f, .6f); R(.3f, -.3f, .7f, .6f); }
+        else if (id == "armor") { ui.tri(P(-.85f, -.9f), P(.85f, -.9f), P(.85f, 0), c); ui.tri(P(-.85f, -.9f), P(.85f, 0), P(-.85f, 0), c); ui.tri(P(-.85f, 0), P(.85f, 0), P(0, 1), c); }
+        else if (id == "head") { ui.disc(x, y - .15f * s, s * .75f, c); R(-.4f, .35f, .8f, .55f); ui.disc(x, y - .15f * s, s * .25f, {0, 0, 0, c.a}); }
     }
 
     // ---- match ------------------------------------------------------------------
@@ -252,13 +291,22 @@ struct App {
         }
         ui.hit(cx - 150 * u, 0, 300 * u, 80 * u, [this] { screen = SCORES; release(); });
         float fy = 14 * u;
-        for (auto& f : g.feed) { float wd = UI::width(f.text, 16 * u) + 20 * u; ui.rect(W - wd - 12 * u, fy, wd, 26 * u, PANEL); ui.text(f.text, W - 22 * u, fy + 4 * u, 16 * u, f.team == 1 ? TEAM_T : TEAM_CT, 2); fy += 30 * u; }
+        for (auto& f : g.feed) {
+            float size = 16 * u, kw = UI::width(f.killer, size), vw = UI::width(f.victim, size), iw = 58 * u, hw = f.head ? 22 * u : 0, wd = kw + iw + hw + vw + 36 * u, x = W - wd - 12 * u;
+            ui.rect(x, fy, wd, 26 * u, PANEL);
+            ui.text(f.killer, x + 8 * u, fy + 4 * u, size, f.team == 1 ? TEAM_T : TEAM_CT);
+            if (f.weapon >= 0) gunIcon(f.weapon, x + kw + 16 * u + iw / 2, fy + 13 * u, iw, 20 * u, WHITE);
+            else ui.disc(x + kw + 16 * u + iw / 2, fy + 13 * u, 8 * u, RED);
+            if (f.head) icon("head", x + kw + iw + 20 * u + hw / 2, fy + 13 * u, 9 * u, RED);
+            ui.text(f.victim, x + wd - 8 * u, fy + 4 * u, size, f.team == 1 ? TEAM_CT : TEAM_T, 2); fy += 30 * u;
+        }
 
         // money, health and armour, ammunition
         if (g.mode != AIM) ui.text("$" + std::to_string(me.money), 20 * u, 228 * u, 24 * u, GREEN);
         ui.rect(cx - 270 * u, H - 54 * u, 210 * u, 44 * u, PANEL);
-        ui.text("+ " + std::to_string(me.hp), cx - 258 * u, H - 48 * u, 28 * u, me.hp <= 25 ? RED : WHITE);
-        ui.text("AP " + std::to_string(me.armor), cx - 72 * u, H - 42 * u, 19 * u, DIM, 2);
+        icon("health", cx - 248 * u, H - 32 * u, 10 * u, me.hp <= 25 ? RED : WHITE); icon("armor", cx - 126 * u, H - 32 * u, 10 * u, DIM);
+        ui.text(std::to_string(me.hp), cx - 230 * u, H - 48 * u, 28 * u, me.hp <= 25 ? RED : WHITE);
+        ui.text(std::to_string(me.armor), cx - 72 * u, H - 42 * u, 19 * u, DIM, 2);
         ui.rect(cx - 258 * u, H - 16 * u, 186 * u * me.hp / 100, 3 * u, me.hp <= 25 ? RED : WHITE);
         ui.rect(cx + 60 * u, H - 54 * u, 210 * u, 44 * u, PANEL);
         if (w.kind != MELEE) {
@@ -272,11 +320,12 @@ struct App {
         const int carried[3] = {me.primary, me.secondary, 0}; int row = 0;
         for (int s = 0; s < 3; s++) {
             if (carried[s] < 0) continue;
-            float y = H * .17f + row++ * 40 * u; bool on = me.slot == s;
-            ui.rect(W - 192 * u, y, 184 * u, 36 * u, on ? Col{.1f, .12f, .15f, .85f} : PANEL.alpha(.6f));
-            if (on) ui.rect(W - 11 * u, y, 3 * u, 36 * u, ACCENT);
-            ui.text(weapons()[carried[s]].name, W - 20 * u, y + 9 * u, 16 * u, on ? WHITE : DIM, 2);
-            ui.hit(W - 192 * u, y, 184 * u, 36 * u, [this, s] { pad.events.push_back("slot" + std::to_string(s)); });
+            float y = H * .17f + row++ * 52 * u; bool on = me.slot == s;
+            ui.rect(W - 192 * u, y, 184 * u, 48 * u, on ? Col{.1f, .12f, .15f, .85f} : PANEL.alpha(.6f));
+            if (on) ui.rect(W - 11 * u, y, 3 * u, 48 * u, ACCENT);
+            gunIcon(carried[s], W - 100 * u, y + 18 * u, 140 * u, 26 * u, on ? WHITE : DIM);
+            ui.text(weapons()[carried[s]].name, W - 20 * u, y + 31 * u, 13 * u, on ? WHITE : DIM, 2);
+            ui.hit(W - 192 * u, y, 184 * u, 48 * u, [this, s] { pad.events.push_back("slot" + std::to_string(s)); });
         }
         if (g.titleT > 0) { float a = std::min(1.f, g.titleT); if (!g.title.empty()) ui.text(g.title, cx, H * .2f, 34 * u, WHITE.alpha(a), 1); ui.text(g.sub, cx, H * .2f + 42 * u, 18 * u, ACCENT.alpha(a), 1); }
         if (g.mode == AIM) ui.text("Hits " + std::to_string(g.hits) + " / " + std::to_string(g.fired), cx, 58 * u, 22 * u, ACCENT, 1);
@@ -298,6 +347,7 @@ struct App {
         ui.disc(x, y, r, (down ? ACCENT : Col{.05f, .07f, .09f}).alpha(alpha * (id == "move" ? .5f : .75f)));
         ui.disc(x, y, r, {1, 1, 1, alpha * .6f}, r - 2.5f * ui.u);
         if (id == "move") { float k = .13f * ui.H; ui.disc(x + pad.move.x * k * .6f, y - pad.move.y * k * .6f, r * .38f, {1, 1, 1, alpha * .7f}); }
+        else if (id != "pause") icon(id == "fire2" ? "fire" : id, x, y, r * .55f, WHITE.alpha(std::min(1.f, alpha + .3f)));
         else { float size = std::min(r * .42f, r * 1.5f / std::max(1.f, UI::width(c.label, 1))); ui.text(c.label, x, y - size * .55f, size, WHITE.alpha(std::min(1.f, alpha + .3f)), 1); }
     }
     void pause() {
@@ -320,7 +370,7 @@ struct App {
                 const Weapon& k = weapons()[i]; if (k.kind != kinds[c] || (!g.freeBuy() && k.side && k.side != me.team)) continue;
                 bool can = g.freeBuy() || k.price <= me.money;
                 ui.button(x + 4 * u, y, w - 8 * u, 66 * u, "", [this, i] { if (game->buy(game->me(), (int)i)) go(MATCH); }, me.primary == (int)i || me.secondary == (int)i);
-                ui.text(k.name, x + w / 2, y + 12 * u, 17 * u, can ? WHITE : DIM.alpha(.45f), 1); ui.text("$" + std::to_string(k.price), x + w / 2, y + 38 * u, 15 * u, can ? GREEN : RED.alpha(.6f), 1);
+                gunIcon((int)i, x + w / 2, y + 22 * u, w - 40 * u, 30 * u, can ? WHITE : Col{.34f, .36f, .38f}); ui.text(k.name, x + 14 * u, y + 44 * u, 14 * u, can ? WHITE : DIM.alpha(.45f)); ui.text("$" + std::to_string(k.price), x + w - 14 * u, y + 44 * u, 14 * u, can ? GREEN : RED.alpha(.6f), 2);
                 y += 72 * u;
             }
         }

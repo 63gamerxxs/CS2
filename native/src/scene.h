@@ -7,10 +7,10 @@ namespace gfx {
 struct ViewState { float bob = 0, swayX = 0, swayY = 0, shade = 1, lastYaw = 0, lastPitch = 0, inspect = 0; };
 
 struct Renderer {
-    GLuint lit = 0, depth = 0, sky = 0, fx = 0, tex = 0, fxVao = 0, fxVbo = 0, fbo = 0, color = 0, zbuf = 0; int fw = 0, fh = 0, drawn = 0;
+    GLuint noise = 0, skin = 0, skinDepth = 0, normals = 0, lit = 0, depth = 0, sky = 0, fx = 0, tex = 0, fxVao = 0, fxVbo = 0, fbo = 0, color = 0, zbuf = 0; int fw = 0, fh = 0, drawn = 0;
     std::unique_ptr<World> world; const Map* loaded = nullptr;
-    SoldierMesh soldiers[2];
-    struct Held { Mesh body, mag, bolt, right, left; GunInfo info; bool hasLeft; };
+    Soldier soldiers[2];
+    struct Held { Mesh body, mag, bolt; GunInfo info; bool hasLeft; };
     std::map<int, std::unique_ptr<Held>> held;
     ShadowMap still, moving;
     Mesh bomb, ball;
@@ -18,12 +18,17 @@ struct Renderer {
 
     void init() {   // also called again when Android hands us a fresh GL context
         lit = program(LIT_VS, LIT_FS); depth = program(DEPTH_VS, DEPTH_FS); sky = program(SKY_VS, SKY_FS); fx = program(FX_VS, FX_FS);
-        tex = textures();
+        skin = program(SKIN_VS, LIT_FS, "#define SKIN\n"); skinDepth = program(SKIN_VS, DEPTH_FS);
+        { std::vector<uint8_t> n(32 * 32 * 32); uint32_t s = 2463534242u; for (auto& x : n) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; x = (uint8_t)s; }
+          glGenTextures(1, &noise); glBindTexture(GL_TEXTURE_3D, noise); glPixelStorei(GL_UNPACK_ALIGNMENT, 1); glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, 32, 32, 32, 0, GL_RED, GL_UNSIGNED_BYTE, n.data());
+          for (GLenum k : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_3D, k, GL_LINEAR);
+          for (GLenum k : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R}) glTexParameteri(GL_TEXTURE_3D, k, GL_REPEAT); }
+        tex = surfaces("color.jpg"); normals = surfaces("normal.jpg");
         glGenVertexArrays(1, &fxVao); glGenBuffers(1, &fxVbo); glBindVertexArray(fxVao); glBindBuffer(GL_ARRAY_BUFFER, fxVbo);
         for (int i = 0; i < 3; i++) glEnableVertexAttribArray(i);
         glVertexAttribPointer(0, 3, GL_FLOAT, 0, 36, (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, 0, 36, (void*)12); glVertexAttribPointer(2, 4, GL_FLOAT, 0, 36, (void*)20);
         glBindVertexArray(0);
-        for (int t = 0; t < 2; t++) soldiers[t] = {}, soldier(t + 1, soldiers[t]);
+        for (int t = 0; t < 2; t++) { soldiers[t] = {}; soldiers[t].load(t + 1); }
         bomb = {}; ball = {};
         held.clear(); world.reset(); loaded = nullptr; still = {}; moving = {}; fbo = color = zbuf = 0; fw = fh = 0;
     }
@@ -44,11 +49,9 @@ struct Renderer {
     Held& weapon(int wi, int team) {
         auto& h = held[wi * 4 + team];
         if (!h) {
-            h = std::make_unique<Held>(); Builder body, mag, bolt, r, l;
+            h = std::make_unique<Held>(); Builder body, mag, bolt;
             h->info = gun(weapons()[wi], body, mag, bolt); h->hasLeft = h->info.left.x != 0 || h->info.left.y != 0;
-            arm(r, team, 1, {0, h->info.grip.y, -h->info.grip.x});
-            if (h->hasLeft) arm(l, team, -1, {-.015f, h->info.left.y - .015f, -h->info.left.x});
-            h->body.upload(body.v); h->mag.upload(mag.v); h->bolt.upload(bolt.v); h->right.upload(r.v); h->left.upload(l.v);
+            h->body.upload(body.v); h->mag.upload(mag.v); h->bolt.upload(bolt.v);
         }
         return *h;
     }
@@ -65,25 +68,48 @@ struct Renderer {
     }
     static void put(GLuint prog, const Mesh& mesh, const M4& model) { glUniformMatrix4fv(U(prog, "uModel"), 1, 0, model.m); mesh.draw(); }
 
-    void soldierDraw(GLuint prog, const Actor& a) {
-        SoldierMesh& s = soldiers[a.team - 1];
+    // Poses the skeleton from the actor's movement, then draws body, gear and the gun in its hands.
+    void soldierDraw(bool shadow, const Actor& a) {
+        Soldier& s = soldiers[a.team - 1]; const V3* J = s.joint;
         float crouch = clampf((Move::STAND - a.body.height) / (Move::STAND - Move::DUCK), 0, 1);
-        float speed = std::min(1.f, std::hypot(a.body.vel.x, a.body.vel.z) / Move::RUN), swing = std::sin(a.phase * 1.6f) * speed * (.75f - crouch * .35f);
-        float air = a.body.ground ? 0 : .5f;
+        float speed = std::min(1.f, std::hypot(a.body.vel.x, a.body.vel.z) / Move::RUN), swing = std::sin(a.phase * 1.6f) * speed * (.7f - crouch * .3f), air = a.body.ground ? 0 : .5f;
         float th[2], sh[2]; for (int i = 0; i < 2; i++) { float w = i ? -swing : swing; th[i] = crouch * 1.25f + air + w; sh[i] = -crouch * 2.1f - air - speed * std::max(0.f, -w) * .9f - speed * .1f; }
-        if (!a.alive) for (int i = 0; i < 2; i++) { th[i] = i ? .2f : .5f; sh[i] = -.5f; }
-        float hip = a.alive ? std::max(.42f * std::cos(th[0]) + .475f * std::cos(th[0] + sh[0]), .42f * std::cos(th[1]) + .475f * std::cos(th[1] + sh[1])) : .89f;
-        float fall = a.alive ? 0 : std::min(1.f, a.dead * a.dead * 5);
-        M4 root = M4::move(a.body.pos + V3{0, fall * .12f, 0}) * M4::rotY(a.yaw) * M4::rotX(fall * PI / 2);
-        M4 waist = root * M4::move({0, hip, 0});
-        M4 chest = waist * M4::rotX(-(crouch * .28f + speed * .08f)) * M4::rotY(swing * .1f);
-        put(prog, s.torso, chest);
-        put(prog, s.arms, chest * M4::move({0, .46f, 0}) * M4::rotX(a.alive ? a.pitch * .8f + a.shotAnim * .05f : -.9f));
+        if (!a.alive) for (int i = 0; i < 2; i++) { th[i] = i ? .15f : .4f; sh[i] = -.4f; }
+        float upperLeg = len(s.end[THIGH_R] - J[THIGH_R]), lowerLeg = len(s.end[SHIN_R] - J[SHIN_R]), ankle = s.end[SHIN_R].y, drop = J[HIPS].y - J[THIGH_R].y;
+        float reach = upperLeg * std::cos(th[0]) + lowerLeg * std::cos(th[0] + sh[0]); reach = std::max(reach, upperLeg * std::cos(th[1]) + lowerLeg * std::cos(th[1] + sh[1]));
+        V3 hips{J[HIPS].x, a.alive ? ankle + reach + drop : J[HIPS].y, J[HIPS].z};
+        M4 B[BONES];
+        B[HIPS] = M4::move(hips - J[HIPS]);
+        B[CHEST] = about(J[CHEST], B[HIPS].point(J[CHEST]), M4::rotY(swing * .12f) * M4::rotX(-(crouch * .25f + speed * .08f)));
+        float pitch = a.alive ? clampf(a.pitch, -.9f, .9f) : -.6f;
+        B[HEAD] = about(J[HEAD], B[CHEST].point(J[HEAD]), M4::rotX(pitch * .6f));
+        // both hands on the weapon: two-bone reach from each shoulder
+        V3 shoulders = (J[UPPER_R] + J[UPPER_L]) * .5f, centre = B[CHEST].point(shoulders);
+        M4 aim = M4::move(centre) * M4::rotX(pitch);
+        int wi = a.weapon(); const Weapon& wp = weapons()[wi]; Held& gunMesh = weapon(wi, a.team);
+        bool small = wp.slot() != 0;
+        V3 grip{small ? .02f : .085f, small ? -.08f : -.16f, small ? -.42f : -.2f - a.shotAnim * .02f};
+        V3 fore{small ? -.03f : -.02f, small ? -.1f : -.14f, small ? -.4f : -.47f};
+        V3 hands[2] = {aim.point(grip), aim.point(fore)};
         for (int i = 0; i < 2; i++) {
-            M4 leg = waist * M4::move({i ? .11f : -.11f, 0, 0}) * M4::rotX(th[i]);
-            put(prog, s.thigh, leg);
-            put(prog, s.shin, leg * M4::move({0, -.42f, 0}) * M4::rotX(sh[i]));
+            int up = i ? UPPER_L : UPPER_R;
+            s.reach(B, up, B[CHEST].point(J[up]), hands[i], {i ? -.7f : .8f, -1, .15f});
+            int thigh = i ? THIGH_L : THIGH_R, shin = thigh + 1;
+            B[thigh] = about(J[thigh], B[HIPS].point(J[thigh]), M4::rotX(th[i]));
+            B[shin] = about(J[shin], B[thigh].point(J[shin]), M4::rotX(th[i] + sh[i]));
         }
+        float fall = a.alive ? 0 : std::min(1.f, a.dead * a.dead * 5);
+        M4 root = M4::move(a.body.pos + V3{0, fall * .14f, 0}) * M4::rotY(a.yaw) * M4::rotX(fall * PI / 2);
+        M4 world[BONES]; for (int b = 0; b < BONES; b++) world[b] = root * B[b];
+        GLuint body = shadow ? skinDepth : skin, prop = shadow ? depth : lit;
+        glUseProgram(body); glUniformMatrix4fv(U(body, "uBones"), BONES, 0, world[0].m);
+        if (!shadow) { glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s.tex); glActiveTexture(GL_TEXTURE0); }
+        s.draw();
+        glUseProgram(prop); if (!shadow) glUniform1f(U(lit, "uScale"), 5.f);
+        put(prop, s.vest, world[CHEST]); put(prop, s.hat, world[HEAD]);
+        V3 at{grip.x, grip.y - gunMesh.info.grip.y, grip.z + gunMesh.info.grip.x};
+        M4 g = root * aim * M4::move(at);
+        put(prop, gunMesh.body, g); put(prop, gunMesh.mag, g); put(prop, gunMesh.bolt, g);
     }
 
     void target(int w, int h) {
@@ -128,33 +154,30 @@ struct Renderer {
         glBindFramebuffer(GL_FRAMEBUFFER, moving.fbo); glViewport(0, 0, moving.size, moving.size); glEnable(GL_DEPTH_TEST); glDepthMask(1); glClear(GL_DEPTH_BUFFER_BIT); glDisable(GL_CULL_FACE);
         glUseProgram(depth); glUniformMatrix4fv(U(depth, "uVP"), 1, 0, moving.vp.m);
         auto shown = [&](const Actor& a) { return orbit < 0 && (&a != watch || !own) && (a.alive || a.dead < 2.5f || g.mode == COMPETITIVE) && (g.mode != AIM || a.id != 0); };
-        if (quality > 0) for (auto& a : g.actors) if (shown(a)) soldierDraw(depth, a);
+        glUseProgram(skinDepth); glUniformMatrix4fv(U(skinDepth, "uVP"), 1, 0, moving.vp.m);
+        if (quality > 0) for (auto& a : g.actors) if (shown(a)) soldierDraw(true, a);
 
         glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fw, fh); glClear(GL_DEPTH_BUFFER_BIT);
-        // sky
         const Theme& th = map.th;
-        glDisable(GL_DEPTH_TEST); glUseProgram(sky);
-        { float t = std::tan(vfov / 2); V3 f = dirFrom(yaw, pitch), r = norm(cross(f, {0, 1, 0})), u = cross(r, f);
-          auto v3 = [&](const char* n, V3 v) { glUniform3f(U(sky, n), v.x, v.y, v.z); };
-          v3("uTop", th.skyTop); v3("uLow", th.skyLow); v3("uSunDir", th.sunDir); v3("uFwd", f); v3("uRight", r * (t * aspect)); v3("uUp", u * t);
-          glUniform1f(U(sky, "uBright"), set("brightness")); glBindVertexArray(0); glDrawArrays(GL_TRIANGLES, 0, 3); }
         glEnable(GL_DEPTH_TEST); glEnable(GL_CULL_FACE);
 
-        glUseProgram(lit);
-        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
         glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, still.tex);
         glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, moving.tex);
-        glActiveTexture(GL_TEXTURE0);
-        glUniform1i(U(lit, "uTex"), 0); glUniform1i(U(lit, "uStatic"), 1); glUniform1i(U(lit, "uMoving"), 2);
-        auto v3 = [&](const char* n, V3 v) { glUniform3f(U(lit, n), v.x, v.y, v.z); };
-        v3("uSunDir", th.sunDir); v3("uSunCol", th.sun); v3("uAmb", th.amb); v3("uBounce", th.ground * .34f); v3("uFog", th.fog); v3("uCam", eye);
-        glUniform1f(U(lit, "uQuality"), (float)quality); glUniform1f(U(lit, "uShade"), -1); glUniform1f(U(lit, "uBright"), set("brightness")); glUniform1f(U(lit, "uScale"), .5f);
-        glUniformMatrix4fv(U(lit, "uVP"), 1, 0, vp.m); glUniformMatrix4fv(U(lit, "uSun"), 1, 0, still.vp.m); glUniformMatrix4fv(U(lit, "uDyn"), 1, 0, moving.vp.m);
+        glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D_ARRAY, normals);
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
+        for (GLuint p : {skin, lit}) {
+            glUseProgram(p);
+            glUniform1i(U(p, "uTex"), 0); glUniform1i(U(p, "uStatic"), 1); glUniform1i(U(p, "uMoving"), 2); glUniform1i(U(p, "uSkin"), 3); glUniform1i(U(p, "uNorm"), 4);
+            auto v3 = [&](const char* n, V3 v) { glUniform3f(U(p, n), v.x, v.y, v.z); };
+            v3("uSunDir", th.sunDir); v3("uSunCol", th.sun); v3("uAmb", th.amb); v3("uBounce", th.ground * .34f); v3("uFog", th.fog); v3("uCam", eye);
+            glUniform1f(U(p, "uQuality"), (float)quality); glUniform1f(U(p, "uShade"), -1); glUniform1f(U(p, "uBright"), set("brightness")); glUniform1f(U(p, "uScale"), .5f);
+            glUniformMatrix4fv(U(p, "uVP"), 1, 0, vp.m); glUniformMatrix4fv(U(p, "uSun"), 1, 0, still.vp.m); glUniformMatrix4fv(U(p, "uDyn"), 1, 0, moving.vp.m);
+        }
         M4 id; drawn = 0;
         for (auto& c : world->chunk) if (visible(vp, c)) { put(lit, c, id); drawn++; }
         glDisable(GL_CULL_FACE);
         glUniform1f(U(lit, "uScale"), 2.5f);
-        for (auto& a : g.actors) if (shown(a) && (flat(a.body.pos, eye) < 3 || dot(a.body.pos - eye, dirFrom(yaw, 0)) > -1)) soldierDraw(lit, a);
+        for (auto& a : g.actors) if (shown(a) && (flat(a.body.pos, eye) < 3 || dot(a.body.pos - eye, dirFrom(yaw, 0)) > -1)) soldierDraw(false, a);
         if (g.mode == COMPETITIVE && (g.planted || g.dropped) && orbit < 0) {
             Builder b; b.box(paint("green"), {.3f, .1f, .22f}, {0, .05f, 0}).box(paint("black"), {.14f, .03f, .1f}, {0, .11f, 0}).box({{1, .25f, .2f}, GLOW}, {.025f, .02f, .025f}, {.1f, .11f, .06f});
             if (!bomb.count) bomb.upload(b.v);
@@ -164,6 +187,14 @@ struct Renderer {
             if (!ball.count) { Builder b; b.ball({{1, .55f, .12f}, GLOW}, .28f, {}, 14); ball.upload(b.v); }
             for (auto& p : g.balls) put(lit, ball, M4::move(p));
         }
+        // sky, last of the solid things
+        glDepthMask(0); glDepthFunc(GL_LEQUAL); glUseProgram(sky);
+        { const Theme& th = map.th; float t = std::tan(vfov / 2); V3 f = dirFrom(yaw, pitch), r = norm(cross(f, {0, 1, 0})), u = cross(r, f);
+          auto v3 = [&](const char* n, V3 v) { glUniform3f(U(sky, n), v.x, v.y, v.z); };
+          v3("uTop", th.skyTop); v3("uLow", th.skyLow); v3("uSunDir", th.sunDir); v3("uFwd", f); v3("uRight", r * (t * aspect)); v3("uUp", u * t);
+          glUniform1f(U(sky, "uBright"), set("brightness")); glUniform1f(U(sky, "uTime"), std::fmod(g.time + std::max(0.f, orbit), 3600.f)); glUniform1i(U(sky, "uSteps"), quality >= 2 ? 14 : quality == 1 ? 9 : 5);
+          glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_3D, noise); glUniform1i(U(sky, "uNoise"), 0); glBindVertexArray(0); glDrawArrays(GL_TRIANGLES, 0, 3); }
+        glDepthMask(1); glDepthFunc(GL_LESS); glUseProgram(lit);
         effects(g, vp, viewM, orbit >= 0);
 
         // held weapon, drawn over the world with its own field of view
@@ -172,8 +203,9 @@ struct Renderer {
             glClear(GL_DEPTH_BUFFER_BIT); glUseProgram(lit);
             float lightNow = map.ray(a.eyePos(), th.sunDir, 40) ? .08f : 1; view.shade += (lightNow - view.shade) * std::min(1.f, dt * 8);
             glUniform1f(U(lit, "uShade"), view.shade); glUniform1f(U(lit, "uScale"), 7.f);
-            M4 vvp = M4::perspective(set("vm_fov") * PI / 180 * .78f, aspect, .02f, 10) * viewM;
+            M4 vvp = M4::perspective(set("vm_fov") * PI / 180 * .96f, aspect, .02f, 10) * viewM;
             glUniformMatrix4fv(U(lit, "uVP"), 1, 0, vvp.m);
+            glUseProgram(skin); glUniformMatrix4fv(U(skin, "uVP"), 1, 0, vvp.m); glUniform1f(U(skin, "uShade"), view.shade); glUseProgram(lit);
             drawHeld(a, set, M4::move(eye) * M4::rotY(yaw) * M4::rotX(pitch), dt);
         }
         glBindVertexArray(0); glDisable(GL_DEPTH_TEST);
@@ -190,7 +222,7 @@ struct Renderer {
         view.swayX += (clampf(angdiff(a.yaw, view.lastYaw) * 6, -1, 1) - view.swayX) * s; view.swayY += (clampf((a.pitch - view.lastPitch) * 6, -1, 1) - view.swayY) * s;
         view.lastYaw = a.yaw; view.lastPitch = a.pitch; view.inspect = std::max(0.f, view.inspect - dt);
         bool small = w.slot() != 0;
-        V3 pos{.15f, small ? -.13f : w.kind == SNIPER ? -.21f : -.165f, small ? -.42f : -.38f};
+        V3 pos{.14f, small ? -.075f : w.kind == SNIPER ? -.14f : -.1f, small ? -.5f : -.47f};
         pos += V3{set("vm_x"), set("vm_y"), -set("vm_z")} * .02f;
         V3 rot{0, .045f, 0};
         pos.x += std::sin(view.bob) * .012f * amp + view.swayX * .016f;
@@ -210,8 +242,20 @@ struct Renderer {
         } else if (view.inspect > 0) { float t = 1 - view.inspect / 2.4f, e = std::sin(t * PI); rot.y += e * .9f; rot.z += std::sin(t * TAU) * .7f; pos.x -= e * .07f; }
         if (w.kind == MELEE) { float sw = a.shotAnim > 0 ? std::sin((1 - a.shotAnim) * PI) : 0; rot.y += .25f - sw * 1.5f; rot.x -= sw * .6f; pos.z -= sw * .12f; }
         M4 m = camera * M4::scale({set("left_hand") > 0 ? -1.f : 1.f, 1, 1}) * M4::move(pos) * M4::rotY(rot.y) * M4::rotX(rot.x) * M4::rotZ(rot.z);
-        put(lit, h.body, m); put(lit, h.mag, m * M4::move(mag)); put(lit, h.bolt, m * M4::move(bolt)); put(lit, h.right, m);
-        if (h.hasLeft) put(lit, h.left, m * M4::move(left));
+        put(lit, h.body, m); put(lit, h.mag, m * M4::move(mag)); put(lit, h.bolt, m * M4::move(bolt));
+        // arms: the soldier model's own, with shoulders just below and behind the camera
+        Soldier& s2 = soldiers[a.team - 1];
+        M4 local = M4::move(pos) * M4::rotY(rot.y) * M4::rotX(rot.x) * M4::rotZ(rot.z), root = camera * M4::scale({set("left_hand") > 0 ? -1.f : 1.f, 1, 1});
+        V3 hand[2] = {local.point({.012f, h.info.grip.y - .02f, -h.info.grip.x + .04f}), local.point(h.hasLeft ? V3{-.03f, h.info.left.y - .045f, -h.info.left.x + .04f} + left : V3{})};
+        glUseProgram(skin); glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s2.tex); glActiveTexture(GL_TEXTURE0);
+        for (int i = 0; i < (h.hasLeft ? 2 : 1); i++) {
+            M4 B[BONES]; int up = i ? UPPER_L : UPPER_R;
+            s2.reach(B, up, {i ? -.3f : .36f, -.34f, i ? -.16f : -.04f}, hand[i], {i ? -1.f : 1.f, -.6f, 0});
+            B[CHEST] = B[up];
+            M4 w[BONES]; for (int b = 0; b < BONES; b++) w[b] = root * B[b];
+            glUniformMatrix4fv(U(skin, "uBones"), BONES, 0, w[0].m); s2.drawArm(i);
+        }
+        glUseProgram(lit);
         if (a.shotAnim > .65f && w.kind != MELEE && !w.silenced) flash(camera * M4::scale({set("left_hand") > 0 ? -1.f : 1.f, 1, 1}) * M4::move(pos) * M4::rotY(rot.y) * M4::rotX(rot.x), {0, .02f, -h.info.muzzle - .04f});
     }
 

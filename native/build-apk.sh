@@ -12,7 +12,7 @@ for abi in arm64-v8a armeabi-v7a; do
   mkdir -p "out/apk/lib/$abi" && cp "out/$abi/libbreachpoint.so" "out/apk/lib/$abi/"
 done
 "$BT/aapt2" compile --dir res -o out/res.zip
-"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -o out/unaligned.apk out/res.zip
+"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -A assets -o out/unaligned.apk out/res.zip
 (cd out/apk && zip -qr ../unaligned.apk lib)
 "$BT/zipalign" -f -p 4 out/unaligned.apk out/aligned.apk
 # a throwaway debug key: fine for side-loading, not for a store

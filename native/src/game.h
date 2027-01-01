@@ -96,7 +96,7 @@ enum Phase { FREEZE, LIVE, OVER, DONE };
 struct Tracer { V3 a, b; float t; };
 struct Particle { V3 p, v; float r, g, b, size, t, max, grow, gravity; };
 struct Decal { V3 p, n; };
-struct Feed { std::string text; int team; float t; };
+struct Feed { std::string killer, victim; int team; float t; int weapon; bool head; };
 
 struct Game {
     Settings& set; Audio& audio; Map& map; Mode mode; int side;
@@ -216,7 +216,7 @@ struct Game {
         if (v.hp > 0) return;
         v.hp = 0; v.alive = false; v.dead = 0; v.deaths++; v.scope = 0; v.out = 2.5f;
         if (by.team != v.team) { by.kills++; by.money = std::min(16000, by.money + (weapon >= 0 ? weapons()[weapon].kill : 300)); if (mode == DEATHMATCH) score[by.team]++; }
-        feed.push_back({by.name + "  [" + (weapon >= 0 ? weapons()[weapon].name : "Bomb") + (head ? " HS]  " : "]  ") + v.name, by.team, 5});
+        feed.push_back({by.name, v.name, by.team, 5, weapon, head});
         if (feed.size() > 5) feed.erase(feed.begin());
         if (carrier == v.id) { carrier = -1; dropped = true; bombPos = v.body.pos; }
     }

@@ -94,6 +94,11 @@ void android_main(android_app* android) {
     android->userData = &h; android->onAppCmd = command; android->onInputEvent = input;
     glueFocus = android->activity->callbacks->onWindowFocusChanged; android->activity->callbacks->onWindowFocusChanged = immersive;
     ANativeActivity_setWindowFlags(android->activity, AWINDOW_FLAG_KEEP_SCREEN_ON | AWINDOW_FLAG_FULLSCREEN, 0);
+    gfx::asset = [am = android->activity->assetManager](const char* n) {
+        std::vector<uint8_t> d;
+        if (AAsset* a = AAssetManager_open(am, n, AASSET_MODE_BUFFER)) { d.resize(AAsset_getLength(a)); if (AAsset_read(a, d.data(), d.size()) != (int)d.size()) d.clear(); AAsset_close(a); }
+        return d;
+    };
     h.app.init(android->activity->internalDataPath);
     double last = seconds();
     while (true) {

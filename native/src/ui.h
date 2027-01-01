@@ -28,6 +28,7 @@ struct UI {
     }
     void vert(float x, float y, float s, float t, Col c) { v.insert(v.end(), {x, y, s, t, c.r, c.g, c.b, c.a}); }
     void quad(const V2 p[4], Col c) { float s = 508.f / FONT_W, t = 412.f / FONT_H; for (int i : {0, 1, 2, 0, 2, 3}) vert(p[i].x, p[i].y, s, t, c); }
+    void tri(V2 a, V2 b, V2 c, Col col) { float s = 508.f / FONT_W, t = 412.f / FONT_H; for (V2 p : {a, b, c}) vert(p.x, p.y, s, t, col); }
     void rect(float x, float y, float w, float h, Col c) { V2 p[4] = {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}}; quad(p, c); }
     void frame(float x, float y, float w, float h, float t, Col c) { rect(x, y, w, t, c); rect(x, y + h - t, w, t, c); rect(x, y, t, h, c); rect(x + w - t, y, t, h, c); }
     void line(float x0, float y0, float x1, float y1, float t, Col c) { float dx = x1 - x0, dy = y1 - y0, l = std::max(.001f, std::hypot(dx, dy)), nx = -dy / l * t / 2, ny = dx / l * t / 2; V2 p[4] = {{x0 + nx, y0 + ny}, {x1 + nx, y1 + ny}, {x1 - nx, y1 - ny}, {x0 - nx, y0 - ny}}; quad(p, c); }

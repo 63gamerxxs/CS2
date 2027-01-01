@@ -11,6 +11,7 @@ if(ANDROID)
 else()
   # desktop build: headless selftest and screenshots
   add_executable(breachpoint src/desktop.cpp)
+  target_compile_definitions(breachpoint PRIVATE ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets")
   target_link_libraries(breachpoint EGL GLESv2)
   enable_testing()
   add_test(NAME selftest COMMAND breachpoint selftest)

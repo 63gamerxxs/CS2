@@ -60,6 +60,7 @@ int main(int argc, char** argv) {
     EGLSurface s = eglCreatePbufferSurface(d, c, pa); EGLContext x = eglCreateContext(d, c, EGL_NO_CONTEXT, xa);
     if (!eglMakeCurrent(d, s, s, x)) { puts("no context"); return 1; }
     std::string dir = argc > 2 ? argv[2] : ".";
+    gfx::asset = [](const char* n) { std::vector<uint8_t> d; if (FILE* f = fopen((std::string(ASSETS) + "/" + n).c_str(), "rb")) { fseek(f, 0, SEEK_END); d.resize(ftell(f)); rewind(f); if (fread(d.data(), 1, d.size(), f) != d.size()) d.clear(); fclose(f); } return d; };
     static App app; app.init("/tmp"); app.set.reset(); app.set.v["render_scale"] = 1; app.controls = defaultControls(); app.graphics(); app.ui.W = W; app.ui.H = H;
     shot(app, dir, "home");
     app.screen = PLAY; shot(app, dir, "play");
