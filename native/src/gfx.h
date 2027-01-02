@@ -243,7 +243,8 @@ struct Soldier {
         V3 h{0, joint[HEAD].y + .165f, joint[HEAD].z - .01f};
         if (!t) {
             b.ball(cloth, .128f, h + V3{0, .022f, .006f}, 18, {1, .78f, 1.08f}).box(strap, {.2f, .022f, .06f}, h + V3{0, .03f, -.118f}).box(metal, {.035f, .07f, .08f}, h + V3{-.122f, -.04f, 0}).box(metal, {.035f, .07f, .08f}, h + V3{.122f, -.04f, 0}).box(C(0x16242e, GUNMETAL), {.15f, .038f, .02f}, h + V3{0, .062f, -.128f});
-        } else b.capsule(C(0x8c2f22, CLOTH), .03f, {-.05f, joint[HEAD].y - .01f, joint[HEAD].z - .06f}, {.05f, joint[HEAD].y - .01f, joint[HEAD].z - .06f}, 12);
+        } else b.ball(C(0x5c5236, CLOTH), .128f, h + V3{0, .03f, .008f}, 18, {1, .74f, 1.08f}).box(strap, {.23f, .018f, .23f}, h + V3{0, .006f, .004f}).box(metal, {.05f, .03f, .02f}, h + V3{0, .07f, -.125f})
+            .capsule(C(0x8c2f22, CLOTH), .03f, {-.05f, joint[HEAD].y - .01f, joint[HEAD].z - .06f}, {.05f, joint[HEAD].y - .01f, joint[HEAD].z - .06f}, 12);
         hat.upload(b.v);
     }
     void draw() const { glBindVertexArray(vao); glDrawArrays(GL_TRIANGLES, 0, count); }
@@ -420,7 +421,7 @@ uniform sampler2D uSkin; in vec2 vUv;
 #else
 uniform mat4 uModel;
 #endif
-uniform vec3 uSunDir, uSunCol, uAmb, uBounce, uFog, uCam; uniform float uQuality, uShade, uScale, uBright, uRelief, uAO;
+uniform vec3 uSunDir, uSunCol, uAmb, uBounce, uFog, uCam; uniform float uQuality, uShade, uScale, uBright, uRelief, uAO; uniform vec3 uTint;
 out vec4 o;
 float pcf(sampler2DShadow s, vec4 p, float texel){ vec3 c=p.xyz/p.w*0.5+0.5; if(c.x<0.0||c.x>1.0||c.y<0.0||c.y>1.0||c.z>1.0) return 1.0; c.z-=0.0012;
  if(uQuality<1.5) return texture(s,c);
@@ -460,6 +461,7 @@ void main(){
  vec3 bend=w.x*vec3(0.0,-nx.y,nx.x)+w.y*vec3(ny.x,0.0,-ny.y)+w.z*vec3(nz.x,-nz.y,0.0);
  N=normalize(mat3(uModel)*(nl+bend*1.35));
 #endif
+ albedo*=max(1.0+uTint,0.0);
  float ndl=max(dot(N,uSunDir),0.0), sh=1.0;
  if(uShade<0.0){ if(uQuality>0.5){ sh=min(pcf(uStatic,vS,1.0/2048.0), pcf(uMoving,vD,1.0/1024.0)); } } else sh=uShade;
  float ao=uAO>0.5?vCol.a:1.0; ao*=ao*0.5+0.5;

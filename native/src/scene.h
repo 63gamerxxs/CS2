@@ -77,7 +77,7 @@ struct Renderer {
     void soldierDraw(bool shadow, const Actor& a) {
         Soldier& s = soldiers[a.team - 1]; const V3* J = s.joint;
         float crouch = clampf((Move::STAND - a.body.height) / (Move::STAND - Move::DUCK), 0, 1);
-        float speed = std::min(1.f, std::hypot(a.body.vel.x, a.body.vel.z) / Move::RUN), swing = std::sin(a.phase * 1.6f) * speed * (.7f - crouch * .3f), air = a.body.ground ? 0 : .5f;
+        float speed = std::min(1.f, std::hypot(a.body.vel.x, a.body.vel.z) / Move::RUN), swing = std::sin(a.phase * 1.2f) * speed * (.7f - crouch * .3f), air = a.body.ground ? 0 : .5f;
         float th[2], sh[2]; for (int i = 0; i < 2; i++) { float w = i ? -swing : swing; th[i] = crouch * 1.25f + air + w; sh[i] = -crouch * 2.1f - air - speed * std::max(0.f, -w) * .9f - speed * .1f; }
         if (!a.alive) for (int i = 0; i < 2; i++) { th[i] = i ? .15f : .4f; sh[i] = -.4f; }
         float upperLeg = len(s.end[THIGH_R] - J[THIGH_R]), lowerLeg = len(s.end[SHIN_R] - J[SHIN_R]), ankle = s.end[SHIN_R].y, drop = J[HIPS].y - J[THIGH_R].y;
@@ -85,7 +85,7 @@ struct Renderer {
         V3 hips{J[HIPS].x, a.alive ? ankle + reach + drop : J[HIPS].y, J[HIPS].z};
         M4 B[BONES];
         B[HIPS] = M4::move(hips - J[HIPS]);
-        B[CHEST] = about(J[CHEST], B[HIPS].point(J[CHEST]), M4::rotY(swing * .12f) * M4::rotX(-(.07f + crouch * .25f + speed * .08f)));
+        B[CHEST] = about(J[CHEST], B[HIPS].point(J[CHEST]), M4::rotY(swing * .04f) * M4::rotX(-(.07f + crouch * .25f + speed * .08f)));
         float pitch = a.alive ? clampf(a.pitch, -.9f, .9f) : -.6f;
         B[HEAD] = about(J[HEAD], B[CHEST].point(J[HEAD]), M4::rotX(pitch * .6f));
         // both hands on the weapon: two-bone reach from each shoulder
@@ -113,7 +113,10 @@ struct Renderer {
         if (!shadow) { glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s.tex); glActiveTexture(GL_TEXTURE0); }
         s.draw();
         glUseProgram(prop); if (!shadow) glUniform1f(U(lit, "uScale"), 5.f);
+        static const V3 kit[5] = {{0, 0, 0}, {.6f, .3f, 0}, {-.4f, -.4f, -.4f}, {-.1f, .45f, .05f}, {.15f, .2f, .6f}};
+        if (!shadow) glUniform3fv(U(lit, "uTint"), 1, &kit[a.id % 5].x);
         put(prop, s.vest, world[CHEST]); put(prop, s.hat, world[HEAD]);
+        if (!shadow) glUniform3f(U(lit, "uTint"), 0, 0, 0);
         V3 at{grip.x, grip.y - gunMesh.info.grip.y, grip.z + gunMesh.info.grip.x};
         M4 g = root * aim * M4::move(at);
         put(prop, gunMesh.body, g); put(prop, gunMesh.mag, g); put(prop, gunMesh.bolt, g);
@@ -258,7 +261,10 @@ struct Renderer {
         } else if (view.inspect > 0) { float t = 1 - view.inspect / 2.4f, e = std::sin(t * PI); rot.y += e * .9f; rot.z += std::sin(t * TAU) * .7f; pos.x -= e * .07f; }
         if (w.kind == MELEE) { float sw = a.shotAnim > 0 ? std::sin((1 - a.shotAnim) * PI) : 0; rot.y += .25f - sw * 1.5f; rot.x -= sw * .6f; pos.z -= sw * .12f; }
         M4 m = camera * M4::scale({set("left_hand") > 0 ? -1.f : 1.f, 1, 1}) * M4::move(pos) * M4::rotY(rot.y) * M4::rotX(rot.x) * M4::rotZ(rot.z);
+        static const V3 finish[6] = {{0, 0, 0}, {2.2f, 1.3f, .2f}, {0, 1.3f, -.3f}, {3, -.5f, -.5f}, {4, 4.2f, 4.6f}, {7, 4, -.3f}};
+        glUniform3fv(U(lit, "uTint"), 1, &finish[(int)set("skin")].x);
         put(lit, h.body, m); put(lit, h.mag, m * M4::move(mag)); put(lit, h.bolt, m * M4::move(bolt));
+        glUniform3f(U(lit, "uTint"), 0, 0, 0);
         put(lit, h.right, m);
         if (h.hasLeft) put(lit, h.left, m * M4::move(left));
         if (a.shotAnim > .65f && w.kind != MELEE && !w.silenced) flash(camera * M4::scale({set("left_hand") > 0 ? -1.f : 1.f, 1, 1}) * M4::move(pos) * M4::rotY(rot.y) * M4::rotX(rot.x), {0, .02f, -h.info.muzzle - .04f});

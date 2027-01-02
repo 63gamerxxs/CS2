@@ -14,3 +14,5 @@
 | 10 | No music, wall muffling or surface footsteps; bots walked silently | Not built | Fixed: original menu loop, muffling, three surfaces, bot footsteps. Not heard on a device |
 
 Plan: UI polish, then performance on a real phone.
+
+Playtest feedback (2027-01-02 09:10), addressed: bots slower with steadier strides, longer reaction and wider aim, no bot headshots on Easy/Normal, aim assist pulls onto near targets, attackers use separate lanes and call out, helmets on both sides, gear tints, weapon finishes (Settings > Game). Open: an exact CS2 UI copy is out of scope (original design only).

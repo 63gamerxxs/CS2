@@ -64,6 +64,12 @@ static int selftest() {
         assert(found > 3);
         float out[2048], loud = 0; app.audio.music = 1; app.audio.mix(out, 1024); for (float s : out) loud = std::max(loud, std::fabs(s)); app.audio.music = 0; assert(loud > .01f);
     }
+    {   // Normal bots: no instant fire
+        Game g(app.set, app.audio, maps()[0], DEATHMATCH, 2); Pad p; app.set.v["bots"] = 1; Actor& you = g.me(); Actor& b = g.actors[5];
+        for (auto& a : g.actors) if (a.id && a.id != 5) a.alive = false;
+        b.body.pos = you.body.pos + V3{0, 0, -4}; b.yaw = PI; int mag = b.mag[b.ammoSlot()];
+        if (g.canSee(b, you)) { for (int i = 0; i < 36; i++) g.step(1 / 60.f, p); assert(b.mag[b.ammoSlot()] == mag); }
+    }
     puts("selftest ok");
     return 0;
 }
@@ -95,6 +101,7 @@ int main(int argc, char** argv) {
         app.game.reset();
     }
     app.start(AIM); for (int i = 0; i < 30; i++) app.frame(1 / 60.f, W, H); shot(app, dir, "aim");
+    app.set.v["skin"] = 3;
     app.mapIndex = 0; app.start(PRACTICE);
     { Actor& me = app.game->me(); Actor& o = app.game->actors[1]; o.body.pos = me.body.pos + V3{0, 0, 4}; me.yaw = PI; o.yaw = 0; app.game->actors[2].body.pos = me.body.pos + V3{1.6f, 0, 5}; app.game->actors[2].body.height = Move::DUCK; app.game->actors[3].body.pos = me.body.pos + V3{-1.8f, 0, 6}; app.game->actors[3].alive = false; app.game->actors[3].dead = 2; app.game->actors[3].out = 9; }
     app.game->me().draw = 0; app.game->me().slot = 0; for (int i = 0; i < 4; i++) app.frame(1 / 60.f, W, H); shot(app, dir, "soldiers");

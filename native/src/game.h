@@ -58,7 +58,7 @@ struct Settings {
             {"aspect","Video","Aspect ratio",0,0,2,1,"Native|4:3 stretched|16:10 stretched"}, {"filtering","Graphics","Texture filtering",1,0,2,1,"Bilinear|Aniso 4x|Aniso 16x"}, {"relief","Graphics","Brick and stone depth",1,0,1,1,"Off|On"}, {"ao","Graphics","Ambient occlusion",1,0,1,1,"Off|On"}, {"particles","Graphics","Particles",1,0,1,1,"Off|On"}, {"clouds","Graphics","Volumetric clouds",1,0,1,1,"Off|On"},
             {"brightness","Video","Brightness",1,.7f,1.5f,.05f,0}, {"render_scale","Video","Resolution scale",.85f,.4f,1,.05f,0}, {"shadows","Graphics","Shadow quality",2,0,2,1,"Off|Low|High"}, {"fps_cap","Video","Max frame rate",1,0,3,1,"30|60|90|120"}, {"fov","Video","Field of view",74,60,95,1,0}, {"show_fps","Video","Show FPS",0,0,1,1,"Off|On"},
             {"vol_master","Audio","Master volume",.8f,0,1,.05f,0}, {"vol_sfx","Audio","Game effects",1,0,1,.05f,0}, {"vol_steps","Audio","Footsteps",1,0,1,.05f,0}, {"stereo","Audio","Left/right separation",.8f,0,1,.1f,0}, {"vol_ui","Audio","Menu and round sounds",.7f,0,1,.05f,0}, {"vol_music","Audio","Menu music",.5f,0,1,.05f,0}, {"reverb","Audio","Echo",1,0,1,.1f,0},
-            {"bots","Game","Bot difficulty",1,0,3,1,"Easy|Normal|Hard|Expert"}, {"rounds","Game","Rounds to win",8,3,13,1,0}, {"radar_zoom","Game","Radar zoom",1,.7f,2,.1f,0}, {"radar_size","Game","Radar size",1,.8f,1.4f,.1f,0}, {"hud_color","Game","HUD colour",0,0,4,1,"White|Green|Blue|Yellow|Pink"}, {"team_bar","Game","Team overview",1,0,1,1,"Off|On"}, {"radar_rotate","Game","Radar rotates",1,0,1,1,"Off|On"}, {"hud_scale","Game","HUD scale",1,.8f,1.3f,.05f,0},
+            {"bots","Game","Bot difficulty",1,0,3,1,"Easy|Normal|Hard|Expert"}, {"skin","Game","Weapon finish",0,0,5,1,"Standard|Desert|Jungle|Crimson|Arctic|Gold"}, {"rounds","Game","Rounds to win",8,3,13,1,0}, {"radar_zoom","Game","Radar zoom",1,.7f,2,.1f,0}, {"radar_size","Game","Radar size",1,.8f,1.4f,.1f,0}, {"hud_color","Game","HUD colour",0,0,4,1,"White|Green|Blue|Yellow|Pink"}, {"team_bar","Game","Team overview",1,0,1,1,"Off|On"}, {"radar_rotate","Game","Radar rotates",1,0,1,1,"Off|On"}, {"hud_scale","Game","HUD scale",1,.8f,1.3f,.05f,0},
             {"vm_fov","Viewmodel","Viewmodel FOV",60,48,72,1,0}, {"vm_x","Viewmodel","Viewmodel offset X",0,-2.5f,2.5f,.1f,0}, {"vm_y","Viewmodel","Viewmodel offset Y",0,-2.5f,2.5f,.1f,0}, {"vm_z","Viewmodel","Viewmodel offset Z",0,-2.5f,2.5f,.1f,0}, {"left_hand","Viewmodel","Weapon hand",0,0,1,1,"Right|Left"}, {"vm_bob","Viewmodel","Weapon bob",1,0,2,.1f,0},
             {"ch_size","Crosshair","Length",7,1,20,1,0}, {"ch_gap","Crosshair","Gap",4,-2,14,1,0}, {"ch_thick","Crosshair","Thickness",2,1,6,1,0}, {"ch_r","Crosshair","Custom red",255,0,255,15,0}, {"ch_g","Crosshair","Custom green",255,0,255,15,0}, {"ch_b","Crosshair","Custom blue",255,0,255,15,0}, {"sniper_width","Crosshair","Scope line width",1,1,5,1,0}, {"ch_color","Crosshair","Colour",0,0,6,1,"Green|Yellow|Cyan|Red|White|Pink|Custom"}, {"ch_alpha","Crosshair","Opacity",1,.2f,1,.05f,0}, {"ch_dot","Crosshair","Centre dot",0,0,1,1,"Off|On"}, {"ch_outline","Crosshair","Outline",1,0,1,1,"Off|On"}, {"ch_dynamic","Crosshair","Dynamic",1,0,1,1,"Off|On"},
             {"sens","Controls","Look sensitivity",1.2f,.2f,3,.05f,0}, {"zoom_sens","Controls","Zoom sensitivity",1,.2f,2,.05f,0}, {"invert_y","Controls","Invert look",0,0,1,1,"Off|On"}, {"aim_assist","Controls","Aim assist",1,0,1,1,"Off|On"}, {"auto_fire","Controls","Auto fire on target",0,0,1,1,"Off|On"}, {"auto_hop","Controls","Easy bunny hop",1,0,1,1,"Off|On"}, {"btn_alpha","Controls","Button opacity",.55f,.2f,1,.05f,0},
@@ -85,7 +85,7 @@ struct Actor {
     float yaw = 0, pitch = 0, cool = 0, reload = 0, draw = 0, shotAnim = 0, phase = 0, dead = 0, use = 0, recoil = 0, out = 0;
     int primary = -1, secondary = 1, mag[3] = {0, 0, 1}, reserve[3] = {0, 0, 0};
     // bot brain
-    int target = -1; float seen = 0, think = 0, stuck = 0, heardT = 0, duck = 0, strafe = 0, stride = 0; bool flank = false; V3 heard, post, goal, via; std::vector<V3> route;
+    int target = -1; float seen = 0, think = 0, stuck = 0, heardT = 0, duck = 0, strafe = 0, stride = 0; bool flank = false, lane = false; V3 heard, post, goal, via; std::vector<V3> route;
     int weapon() const { return slot == 0 && primary >= 0 ? primary : slot == 2 ? 0 : secondary; }
     int ammoSlot() const { return slot == 0 && primary >= 0 ? 0 : slot == 2 ? 2 : 1; }
     V3 eyePos() const { return body.pos + V3{0, body.eye, 0}; }
@@ -153,7 +153,8 @@ struct Game {
             if (!a.alive) loadout(a);
             spawn(a, spawnPoint(a.team, n[a.team]++));
             for (int s = 0; s < 2; s++) { int w = s == 0 ? a.primary : a.secondary; if (w >= 0) { a.mag[s] = weapons()[w].mag; a.reserve[s] = weapons()[w].reserve; } }
-            if (a.bot) { botBuy(a); char site[2] = {a.team == 2 ? (post++ % 2 ? 'A' : 'B') : targetSite, 0}; a.post = map.randomCell(site); }
+            if (a.bot) { botBuy(a); char site[2] = {a.team == 2 ? (post++ % 2 ? 'A' : 'B') : targetSite, 0}; a.post = map.randomCell(site);
+                a.lane = false; if (a.team == 1) for (int k = 0; k < 40 && !a.lane; k++) { int i = 2 + (a.id % 3) * 10 + rand() % 8, j = 12 + rand() % 8; if (map.walkable(i, j)) { a.via = Map::center(i, j); a.lane = true; } } }
         }
         std::vector<int> t; for (auto& a : actors) if (a.team == 1) t.push_back(a.id);
         carrier = t[rand() % t.size()]; planted = dropped = false;
@@ -287,6 +288,7 @@ struct Game {
             for (auto& o : actors) if (o.alive && &o != &a && o.team != a.team) { int h = hitActor(o, from, d, best); if (h) { victim = &o; part = h; } }
             V3 end = from + d * best;
             if (victim) {
+                if (part == 1 && !mine && set("bots") < 2) part = 2;   // Easy and Normal bots do not get headshots
                 for (int i = 0; i < 6; i++) puff(end, jitter(2.2f), .5f, .02f, .02f, .09f, .3f, 1, 5);
                 float dmg = w.damage * std::pow(w.pellets > 1 ? .9f : .985f, best / (w.pellets > 1 ? 2 : 10));
                 if (part == 1) dmg *= melee ? 1.5f : 4; else if (part == 3) dmg *= .75f;
@@ -340,7 +342,7 @@ struct Game {
     }
 
     void bot(Actor& a, float dt) {
-        static const float skill[4][4] = {{.75f, .09f, 4, 3}, {.45f, .055f, 7, 4}, {.24f, .03f, 11, 6}, {.13f, .016f, 15, 8}};
+        static const float skill[4][4] = {{1.2f, .11f, 3, 2}, {.8f, .075f, 4.5f, 3}, {.45f, .045f, 7, 4}, {.28f, .025f, 10, 6}};   // reaction s, aim error, turn rate, burst
         int level = (int)set("bots"); const float* S = skill[level];
         a.think -= dt; a.heardT -= dt; a.duck -= dt;
         if (a.think <= 0) {
@@ -354,13 +356,14 @@ struct Game {
             if (best != a.target) {
                 if (best < 0 && actors[a.target].alive) { a.heard = actors[a.target].body.pos; a.heardT = 5; }   // lost sight: go and check
                 a.target = best; a.seen = 0;
+                if (best >= 0) for (auto& o : actors) if (o.bot && o.alive && o.team == a.team && &o != &a && o.target < 0 && o.heardT <= 0 && flat(o.body.pos, a.body.pos) < 16) hear(o, actors[best].body.pos);
             }
         }
         V3 wish; bool jump = false, crouch = a.duck > 0; float wantYaw = a.yaw, wantPitch = 0;
         Actor* t = a.target >= 0 && actors[a.target].alive ? &actors[a.target] : nullptr;
         if (t) {
             a.seen += dt;
-            float err = S[1] * std::max(.3f, 1 - a.seen * .5f), aimY = t->body.pos.y + t->body.height * (level >= 2 && a.seen > .8f ? .9f : .68f);
+            float err = S[1] * std::max(.5f, 1.6f - a.seen * .5f), aimY = t->body.pos.y + t->body.height * (level >= 2 && a.seen > 1 ? .9f : .62f);
             wantYaw = std::atan2(-(t->body.pos.x - a.body.pos.x), -(t->body.pos.z - a.body.pos.z)) + std::sin(time * 5.3f + a.id * 7) * err;
             wantPitch = std::atan2(aimY - a.eyePos().y, flat(a.body.pos, t->body.pos)) + std::cos(time * 4.1f + a.id * 3) * err * .6f;
             if (a.seen > S[0] + (a.id % 5) * .04f && std::fabs(angdiff(wantYaw, a.yaw)) < .12f) {
@@ -377,6 +380,7 @@ struct Game {
             V3 goal = a.post;
             if (a.heardT > 0 && !planted && carrier != a.id) { a.flank = a.flank && flat(a.body.pos, a.via) > 2; goal = a.flank ? a.via : a.heard; }
             else if (mode == DEATHMATCH) { if (a.route.empty()) a.post = map.randomCell(".ABr"); goal = a.post; }
+            else if (a.team == 1 && a.lane && !planted && !dropped) { a.lane = flat(a.body.pos, a.via) > 3; goal = a.lane ? a.via : a.post; }
             else if (a.team == 1) goal = planted ? bombPos + V3{((a.id % 3) - 1) * 4.f, 0, (a.id % 2) * 8.f - 4} : dropped ? bombPos : a.post;
             else if (planted) goal = bombPos;
             if (a.route.empty() || flat(a.goal, goal) > 3) { a.goal = goal; a.route = map.path(a.body.pos, goal); }
@@ -401,7 +405,7 @@ struct Game {
         a.yaw += angdiff(wantYaw, a.yaw) * turn; a.pitch += (wantPitch - a.pitch) * turn;
         bool busy = useBomb(a, (canPlant(a) && (!t || a.seen > 3)) || (canDefuse(a) && !t), dt) > 0;
         if (phase == FREEZE || busy) { wish = {}; jump = false; a.stuck = 0; }
-        Move::step(a.body, wish, Move::RUN * weapons()[a.weapon()].speed * (t || a.heardT > 0 || planted ? 1.f : .8f), jump, crouch || busy, map, dt);
+        Move::step(a.body, wish, Move::RUN * weapons()[a.weapon()].speed * (.55f + level * .08f + (t || a.heardT > 0 || planted ? .08f : 0)), jump, crouch || busy, map, dt);
     }
 
     bool onTarget() {
@@ -423,6 +427,12 @@ struct Game {
             else if (e == "switch") { int n = a.slot; do n = (n + 1) % 3; while (n == 0 && a.primary < 0); equip(a, n); }
             else if (e.rfind("slot", 0) == 0) equip(a, e[4] - '0');
             else if (e == "smoke") throwSmoke(a);
+        }
+        if (set("aim_assist") > 0 && (pad.fire || look.x || look.y)) for (auto& o : actors) {
+            if (!o.alive || o.team == a.team || !canSee(a, o)) continue;
+            V3 d = o.body.pos + V3{0, o.body.height * .68f, 0} - a.eyePos();
+            float dy = angdiff(std::atan2(-d.x, -d.z), a.yaw), dp = std::atan2(d.y, std::hypot(d.x, d.z)) - a.pitch, k = std::min(1.f, dt * 5);
+            if (std::hypot(dy, dp) < .14f) { a.yaw += dy * k; a.pitch += dp * k; break; }
         }
         V3 fwd = dirFrom(a.yaw, 0), right{std::cos(a.yaw), 0, -std::sin(a.yaw)};
         float strafe = pad.move.x, ahead = pad.move.y;
