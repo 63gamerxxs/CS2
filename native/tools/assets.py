@@ -17,10 +17,10 @@ def poly(n): return (f'PolyHaven/{n}/{n}_diff_1k.jpg', f'PolyHaven/{n}/{n}_nor_g
 LAYERS = [(poly('coast_sand_01'), 1), (amb('PavingStones038'), 1), (poly('plaster_grey_04'), 1), (amb('Bricks060'), 1), (amb('Bricks051'), .9),
           (amb('Wood048'), 1), (amb('Metal041A'), 1), (amb('PaintedPlaster004'), .6), (amb('Fabric019'), 1), (amb('Concrete034'), .35),
           (poly('leafy_grass'), 1), (amb('Metal032'), .5), (None, 0)]
-color, normal, height = [], [], []
+color, normal, height, smooth = [], [], [], []
 for files, strength in LAYERS:
     if not files:
-        color.append(np.full((S, S, 3), 128, np.uint8)); normal.append(np.tile(np.uint8([128, 128, 255]), (S, S, 1))); height.append(np.full((S, S), 255, np.uint8)); continue
+        color.append(np.full((S, S, 3), 128, np.uint8)); normal.append(np.tile(np.uint8([128, 128, 255]), (S, S, 1))); height.append(np.full((S, S), 255, np.uint8)); smooth.append(np.full((S, S), 90, np.uint8)); continue
     c = np.asarray(Image.open(os.path.join(TEX, files[0])).convert('RGB').resize((S, S), Image.LANCZOS), np.float32) / 255
     lin = c ** 2.2
     lum = lin @ np.float32([.2126, .7152, .0722])
@@ -31,6 +31,10 @@ for files, strength in LAYERS:
     normal.append(np.asarray(Image.open(os.path.join(TEX, files[1])).convert('RGB').resize((S, S), Image.LANCZOS)))
     ao = os.path.join(TEX, files[0].replace('_Color.jpg', '_AmbientOcclusion.jpg').replace('_diff_1k', '_ao_1k'))
     height.append(np.asarray(Image.open(ao).convert('L').resize((S, S), Image.LANCZOS)) if os.path.exists(ao) else np.full((S, S), 255, np.uint8))
+    ms = os.path.join(TEX, os.path.dirname(files[0]), os.path.basename(os.path.dirname(files[0])) + '_MetallicSmoothness.png')
+    if os.path.exists(ms): smooth.append(np.asarray(Image.open(ms).convert('RGBA').getchannel('A').resize((S, S), Image.LANCZOS)))
+    else: smooth.append(np.uint8(np.clip((1 - lum / max(lum.max(), 1e-6)) * 110 + 20, 0, 255)))   # no map: darker grain is a little shinier
+Image.fromarray(np.vstack(smooth)).save(f'{out}/smooth.jpg', quality=85)
 Image.fromarray(np.vstack(height)).save(f'{out}/height.jpg', quality=88)
 Image.fromarray(np.vstack(color)).save(f'{out}/color.jpg', quality=88)
 Image.fromarray(np.vstack(normal)).save(f'{out}/normal.jpg', quality=90)

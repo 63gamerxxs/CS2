@@ -95,6 +95,8 @@ struct Actor {
 enum Mode { COMPETITIVE, DEATHMATCH, PRACTICE, AIM };
 enum Phase { FREEZE, LIVE, OVER, DONE };
 struct Tracer { V3 a, b; float t; };
+struct Smoke { V3 p, v; float t; };   // t counts up; it bursts at 1.4 s and lasts until 17 s
+inline float smokeRadius(float t) { return t < 1.4f ? 0 : 3.4f * std::min(1.f, (t - 1.4f) * .9f); }
 struct Particle { V3 p, v; float r, g, b, size, t, max, grow, gravity; };
 struct Decal { V3 p, n; };
 struct Feed { std::string killer, victim; int team; float t; int weapon; bool head; };
@@ -104,7 +106,7 @@ struct Game {
     std::vector<Actor> actors; Phase phase = FREEZE; float clock = 0, time = 0, progress = 0;
     int score[3] = {0, 0, 0}, streak[3] = {0, 0, 0}, round = 0;
     int carrier = -1; bool planted = false, dropped = false; V3 bombPos; float bombT = 0, beep = 0; char targetSite = 'A';
-    std::vector<Tracer> tracers; std::vector<Particle> particles; std::deque<Decal> decals; std::vector<Feed> feed;
+    std::vector<Smoke> smokes; int smokesLeft = 1; std::vector<Tracer> tracers; std::vector<Particle> particles; std::deque<Decal> decals; std::vector<Feed> feed;
     std::string title, sub; float titleT = 0, hitT = 0, hurtT = 0, hurtAngle = 0, stepDist = 0, intro = 0; bool hitHead = false;
     int hits = 0, fired = 0; V3 balls[3];
 
@@ -143,7 +145,7 @@ struct Game {
         round++;
         int R = (int)set("rounds");
         if (round == R) { for (auto& a : actors) { a.team = other(a.team); a.money = 800; a.alive = false; } std::swap(score[1], score[2]); streak[1] = streak[2] = 0; }
-        particles.clear(); decals.clear(); tracers.clear();
+        particles.clear(); decals.clear(); tracers.clear(); smokes.clear(); smokesLeft = 1;
         phase = FREEZE; clock = 8; intro = 3.5f; targetSite = frand() < .5f ? 'A' : 'B';
         int n[3] = {0, 0, 0}, post = 0;
         for (auto& a : actors) {
@@ -196,7 +198,16 @@ struct Game {
     void puff(V3 p, V3 v, float r, float g, float b, float size, float t, float grow = 0, float gravity = 0) { if (particles.size() < 400) particles.push_back({p, v, r, g, b, size, t, t, grow, gravity}); }
     static V3 jitter(float s) { return {(frand() - .5f) * s, (frand() - .5f) * s, (frand() - .5f) * s}; }
 
-    bool canSee(const Actor& a, const Actor& b) const { return map.sight(a.eyePos(), b.eyePos()); }
+    bool smoked(V3 a, V3 b) const {   // does the line pass through any smoke cloud
+        V3 d = b - a; float l2 = std::max(1e-4f, dot(d, d));
+        for (auto& s : smokes) { float r = smokeRadius(s.t) * .85f; V3 c = a + d * clampf(dot(s.p + V3{0, 1, 0} - a, d) / l2, 0, 1) - s.p - V3{0, 1, 0}; if (r > 0 && dot(c, c) < r * r) return true; }
+        return false;
+    }
+    bool canSee(const Actor& a, const Actor& b) const { return map.sight(a.eyePos(), b.eyePos()) && !smoked(a.eyePos(), b.eyePos()); }
+    void throwSmoke(Actor& a) {
+        if (!a.alive || phase == FREEZE || mode == AIM || (smokesLeft <= 0 && mode != PRACTICE)) return;
+        smokesLeft--; smokes.push_back({a.eyePos(), dirFrom(a.yaw, a.pitch + .12f) * 14 + a.body.vel, 0}); audio.play("draw", .7f);
+    }
     // Ray against a head sphere, then body and leg cylinders: 0 none, 1 head, 2 body, 3 legs.
     static int hitActor(const Actor& a, V3 o, V3 d, float& best) {
         float h = a.body.height; V3 p = a.body.pos, head = V3{p.x, p.y + h * .91f, p.z} - o;
@@ -209,11 +220,14 @@ struct Game {
         best = t; return y > h * .5f ? 2 : 3;
     }
 
+    void hear(Actor& a, V3 p) { float e = flat(a.body.pos, p) * .2f; a.heard = p + V3{(frand() - .5f) * e, 0, (frand() - .5f) * e}; a.heardT = 5; }
+    static bool inView(const Actor& a, V3 p) { return std::fabs(angdiff(std::atan2(-(p.x - a.body.pos.x), -(p.z - a.body.pos.z)), a.yaw)) < 1.05f; }
+
     void hurt(Actor& v, int amount, Actor& by, int weapon, bool head) {
         if (!v.alive || phase == DONE) return;
         v.hp -= amount;
         if (v.id == 0) { hurtT = 1; hurtAngle = angdiff(std::atan2(-(by.body.pos.x - v.body.pos.x), -(by.body.pos.z - v.body.pos.z)), v.yaw); audio.play("hurt"); }
-        else if (v.bot && v.target < 0) { v.heard = by.body.pos; v.heardT = 3; }
+        else if (v.bot && v.target < 0) hear(v, by.body.pos);
         if (v.hp > 0) return;
         v.hp = 0; v.alive = false; v.dead = 0; v.deaths++; v.scope = 0; v.out = 2.5f;
         if (by.team != v.team) { by.kills++; by.money = std::min(16000, by.money + (weapon >= 0 ? weapons()[weapon].kill : 300)); if (mode == DEATHMATCH) score[by.team]++; }
@@ -241,7 +255,7 @@ struct Game {
             std::string m = w.model;
             const char* snd = w.silenced ? "silenced" : m == "vk47" ? "ak" : m == "cr4" || m == "bullpup" ? "rifle" : m == "lr50" ? "sniper" : m == "shotgun" ? "shotgun" : m == "lmg" ? "lmg" : m == "smg" || m == "tk9" ? "smg" : m == "magnum" ? "magnum" : "pistol";
             audio.play(snd, mine ? .85f : 1, mine ? nullptr : &from);
-            for (auto& o : actors) if (o.bot && o.alive && o.team != a.team && o.target < 0 && flat(o.body.pos, a.body.pos) < (w.silenced ? 10 : 30)) { o.heard = a.body.pos; o.heardT = 3; }
+            for (auto& o : actors) if (o.bot && o.alive && o.team != a.team && o.target < 0 && flat(o.body.pos, a.body.pos) < (w.silenced ? 10 : 30)) hear(o, a.body.pos);
         }
         float moving = std::hypot(a.body.vel.x, a.body.vel.z) / Move::RUN;
         float spread = w.kind == SNIPER && a.scope ? .001f : w.spread;
@@ -318,10 +332,13 @@ struct Game {
             for (auto& o : actors) {
                 if (!o.alive || o.team == a.team) continue;
                 float d = flat(a.body.pos, o.body.pos);
-                bool facing = std::fabs(angdiff(std::atan2(-(o.body.pos.x - a.body.pos.x), -(o.body.pos.z - a.body.pos.z)), a.yaw)) < 1.05f;
-                if (d < bd && (facing || d < 5 || a.target == o.id) && canSee(a, o)) { best = o.id; bd = d; }
+                if (d < bd && (inView(a, o.body.pos) || d < 2 || a.target == o.id) && canSee(a, o)) { best = o.id; bd = d; }
+                else if (a.target < 0 && a.heardT <= 0 && d < 12 && std::hypot(o.body.vel.x, o.body.vel.z) > 3.5f) hear(a, o.body.pos);   // running footsteps
             }
-            if (best != a.target) { a.target = best; a.seen = 0; }
+            if (best != a.target) {
+                if (best < 0 && actors[a.target].alive) { a.heard = actors[a.target].body.pos; a.heardT = 5; }   // lost sight: go and check
+                a.target = best; a.seen = 0;
+            }
         }
         V3 wish; bool jump = false, crouch = a.duck > 0; float wantYaw = a.yaw, wantPitch = 0;
         Actor* t = a.target >= 0 && actors[a.target].alive ? &actors[a.target] : nullptr;
@@ -330,7 +347,7 @@ struct Game {
             float err = S[1] * std::max(.3f, 1 - a.seen * .5f), aimY = t->body.pos.y + t->body.height * (level >= 2 && a.seen > .8f ? .9f : .68f);
             wantYaw = std::atan2(-(t->body.pos.x - a.body.pos.x), -(t->body.pos.z - a.body.pos.z)) + std::sin(time * 5.3f + a.id * 7) * err;
             wantPitch = std::atan2(aimY - a.eyePos().y, flat(a.body.pos, t->body.pos)) + std::cos(time * 4.1f + a.id * 3) * err * .6f;
-            if (a.seen > S[0] && std::fabs(angdiff(wantYaw, a.yaw)) < .12f) {
+            if (a.seen > S[0] + (a.id % 5) * .04f && std::fabs(angdiff(wantYaw, a.yaw)) < .12f) {
                 // short bursts with a counter-strafe pause, as a person would
                 if (!weapons()[a.weapon()].autom || a.recoil < S[3]) fire(a);
             }
@@ -363,7 +380,7 @@ struct Game {
         a.yaw += angdiff(wantYaw, a.yaw) * turn; a.pitch += (wantPitch - a.pitch) * turn;
         bool busy = useBomb(a, (canPlant(a) && (!t || a.seen > 3)) || (canDefuse(a) && !t), dt) > 0;
         if (phase == FREEZE || busy) { wish = {}; jump = false; a.stuck = 0; }
-        Move::step(a.body, wish, Move::RUN * weapons()[a.weapon()].speed, jump, crouch || busy, map, dt);
+        Move::step(a.body, wish, Move::RUN * weapons()[a.weapon()].speed * (t || a.heardT > 0 || planted ? 1.f : .8f), jump, crouch || busy, map, dt);
     }
 
     bool onTarget() {
@@ -384,6 +401,7 @@ struct Game {
             else if (e == "scope" && w.zoom && a.reload <= 0) a.scope = (a.scope + 1) % (w.zoom + 1);
             else if (e == "switch") { int n = a.slot; do n = (n + 1) % 3; while (n == 0 && a.primary < 0); equip(a, n); }
             else if (e.rfind("slot", 0) == 0) equip(a, e[4] - '0');
+            else if (e == "smoke") throwSmoke(a);
         }
         V3 fwd = dirFrom(a.yaw, 0), right{std::cos(a.yaw), 0, -std::sin(a.yaw)};
         float strafe = pad.move.x, ahead = pad.move.y;
@@ -417,6 +435,13 @@ struct Game {
         for (auto& p : particles) { p.t -= dt; p.v.y -= p.gravity * dt; p.p += p.v * dt; p.size *= 1 + p.grow * dt; }
         particles.erase(std::remove_if(particles.begin(), particles.end(), [](const Particle& p) { return p.t <= 0; }), particles.end());
         for (auto& t : tracers) t.t -= dt;
+        for (auto& s : smokes) {
+            s.t += dt;
+            if (s.t >= 1.4f) { if (s.t - dt < 1.4f) audio.play("step", 1, &s.p, .35f); continue; }   // burst: stays where it is
+            s.v.y -= 14 * dt; float l = len(s.v) * dt, hit; V3 n;
+            if (l > 1e-4f && map.ray(s.p, norm(s.v), l + .1f, &hit, &n)) { s.v = (s.v - n * (2 * dot(s.v, n))) * .35f; } else s.p += s.v * dt;
+        }
+        smokes.erase(std::remove_if(smokes.begin(), smokes.end(), [](const Smoke& s) { return s.t > 17; }), smokes.end());
         tracers.erase(std::remove_if(tracers.begin(), tracers.end(), [](const Tracer& t) { return t.t <= 0; }), tracers.end());
         if (phase == DONE) return;
         clock -= dt; intro -= dt;

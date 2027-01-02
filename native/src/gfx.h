@@ -11,7 +11,7 @@
 namespace gfx {
 
 struct Vert { V3 p, n; uint8_t r, g, b, ao, mat, pad[3]; };
-enum { SAND, PAVE, PLASTER, BRICK, STONE, WOOD, METAL, PAINT, CLOTH, MATTE, LEAF, GUNMETAL, GLOW, LAYERS };
+enum { SAND, PAVE, PLASTER, BRICK, STONE, WOOD, METAL, PAINT, CLOTH, MATTE, LEAF, GUNMETAL, GLOW, LAYERS, GLASS };
 
 inline GLuint program(const char* vs, const char* fs, const char* defines = "") {
     GLuint p = glCreateProgram();
@@ -46,7 +46,7 @@ inline Paint paint(const std::string& n) {
     auto C = [](int h, int m) { return Paint{{(h >> 16) / 255.f, ((h >> 8) & 255) / 255.f, (h & 255) / 255.f}, m}; };
     if (n == "steel") return C(0x464a52, GUNMETAL); if (n == "black") return C(0x23252a, GUNMETAL); if (n == "wood") return C(0x96521f, WOOD);
     if (n == "tan") return C(0x917d58, MATTE); if (n == "green") return C(0x4c593e, MATTE); if (n == "brass") return C(0xcaa450, GUNMETAL);
-    if (n == "glass") return C(0x1d4a66, GUNMETAL); if (n == "glove") return C(0x2a2c2f, CLOTH); if (n == "skin") return C(0xba8566, MATTE);
+    if (n == "glass") return C(0x1d4a66, GLASS); if (n == "glove") return C(0x2a2c2f, CLOTH); if (n == "skin") return C(0xba8566, MATTE);
     if (n == "sleeveT") return C(0x8c774b, CLOTH); if (n == "sleeveCT") return C(0x2a3b54, CLOTH);
     return C(0xffffff, MATTE);
 }
@@ -107,12 +107,16 @@ struct Builder {
         return *this;
     }
     // the gun helpers used by guns.inc
-    Builder& Box(const std::string& m, float w, float h, float d, float x, float y, float z) { return box(paint(m), {w, h, d}, {x, y, z}); }
-    Builder& Tube(const std::string& m, float r, float len, float x, float y, float f, int seg = 14) { return cyl(paint(m), r, r, len, {x, y, -f}, {PI / 2, 0, 0}, seg); }
+    Builder& Box(const std::string& m, float w, float h, float d, float x, float y, float z) {   // gun parts have chamfered edges
+        float c = std::min({w, h, d}) * .22f; if (c < .0015f) return box(paint(m), {w, h, d}, {x, y, z});
+        float f = -z, pts[16] = {f - d / 2 + c, y - h / 2, f + d / 2 - c, y - h / 2, f + d / 2, y - h / 2 + c, f + d / 2, y + h / 2 - c, f + d / 2 - c, y + h / 2, f - d / 2 + c, y + h / 2, f - d / 2, y + h / 2 - c, f - d / 2, y - h / 2 + c};
+        size_t from = v.size(); profile(paint(m), w, c, pts, 8); for (size_t i = from; i < v.size(); i++) v[i].p.x += x; return *this;
+    }
+    Builder& Tube(const std::string& m, float r, float len, float x, float y, float f, int seg = 24) { return cyl(paint(m), r, r, len, {x, y, -f}, {PI / 2, 0, 0}, seg); }
     Builder& Cyl(const std::string& m, float t, float b, float h, V3 p, V3 rot = {}, int seg = 12) { return cyl(paint(m), t, b, h, p, rot, seg); }
     Builder& Ball(const std::string& m, float r, V3 p, int seg = 12, V3 s = {1, 1, 1}) { return ball(paint(m), r, p, seg, s); }
     // side profile given as (forward, up) pairs, extruded to a width with chamfered edges
-    template <class... F> Builder& Profile(const std::string& m, float width, float bevel, F... f) { float a[] = {(float)f...}; return profile(paint(m), width, bevel, a, (int)sizeof...(F) / 2); }
+    template <class... F> Builder& Profile(const std::string& m, float width, float bevel, F... f) { float a[] = {(float)f...}; return profile(paint(m), width, std::min(bevel * 1.6f, width * .38f), a, (int)sizeof...(F) / 2); }
     Builder& profile(Paint q, float width, float bevel, const float* pts, int n) {
         std::vector<V2> poly(n), in(n); float area = 0;
         for (int i = 0; i < n; i++) poly[i] = {pts[i * 2], pts[i * 2 + 1]};
@@ -164,6 +168,28 @@ inline GunInfo gun(const Weapon& w, Builder& body, Builder& mag, Builder& bolt) 
 #include "guns.inc"
     return {};
 }
+// A gloved hand closed on the weapon at `at`. side +1: trigger hand; -1: support hand under the front.
+inline void arm(Builder& b, int team, int side, V3 at) {
+    Paint glove = paint("glove"), pad = paint("black"), sleeve = paint(team == 1 ? "sleeveT" : "sleeveCT");
+    float s = (float)side;
+    auto P = [&](float x, float y, float z) { return at + V3{s * x, y, z}; };
+    auto bone = [&](Paint q, float r, V3 from, V3 to) { b.capsule(q, r, from, to, 8); };
+    for (int f = 0; f < 4; f++) {   // four fingers, three joints each, wrapped round the front
+        float y = .012f - f * .021f, r = f == 3 ? .0088f : .0102f;
+        V3 k0 = P(.03f, y, .008f), k1 = P(.027f, y - .002f, -.03f), k2 = P(-.008f, y - .004f, -.042f), k3 = P(-.028f, y - .005f, -.018f);
+        bone(glove, r, k0, k1); bone(glove, r * .95f, k1, k2); bone(glove, r * .88f, k2, k3);
+        b.box(pad, {.012f, .013f, .016f}, P(.035f, y, -.012f));   // knuckle guard
+    }
+    for (float y : {.01f, -.012f, -.034f, -.052f}) bone(glove, .0135f, P(.03f, y, .008f), P(.018f, y - .004f, .045f));   // palm and back of the hand
+    bone(glove, .016f, P(-.004f, .012f, .038f), P(-.03f, .02f, .008f)); bone(glove, .0115f, P(-.03f, .02f, .008f), P(-.03f, .026f, -.03f));   // thumb
+    V3 wrist = P(.026f, -.035f, .065f), elbow = P(.15f, -.2f, .36f), d = elbow - wrist;
+    bone(glove, .031f, P(.02f, -.022f, .032f), wrist);
+    bone(pad, .036f, wrist + d * .03f, wrist + d * .12f);   // cuff strap
+    bone(glove, .034f, wrist + d * .12f, wrist + d * .2f);
+    bone(sleeve, .045f, wrist + d * .23f, wrist + d * .55f); bone(sleeve, .055f, wrist + d * .55f, elbow);
+    bone(sleeve, .051f, wrist + d * .24f, wrist + d * .27f);   // sleeve hem
+}
+
 // ---- assets -----------------------------------------------------------------
 // Each platform says how to read a file from native/assets (APK assets on Android).
 inline std::function<std::vector<uint8_t>(const char*)> asset;
@@ -189,18 +215,12 @@ inline M4 about(V3 rest, V3 now, const M4& rot) { return M4::move(now) * rot * M
 // ---- soldiers: a skinned human with eleven bones -----------------------------
 enum { HIPS, CHEST, HEAD, UPPER_R, FORE_R, THIGH_R, SHIN_R, UPPER_L, FORE_L, THIGH_L, SHIN_L, BONES };
 struct Soldier {
-    GLuint vao = 0, vbo = 0, tex = 0; int count = 0, armStart[2] = {0, 0}, armCount[2] = {0, 0}; V3 joint[BONES], end[BONES]; Mesh vest, hat;
+    GLuint vao = 0, vbo = 0, tex = 0; int count = 0; V3 joint[BONES], end[BONES]; Mesh vest, hat;
     void load(int team) {
         auto d = asset(team == 1 ? "soldier1.bin" : "soldier2.bin"); uint32_t n; memcpy(&n, d.data(), 4); count = (int)n;
         for (int b = 0; b < BONES; b++) { memcpy(&joint[b], d.data() + 4 + b * 24, 12); memcpy(&end[b], d.data() + 16 + b * 24, 12); }
         const uint8_t* verts = d.data() + 4 + BONES * 24;
-        glGenVertexArrays(1, &vao); glGenBuffers(1, &vbo); glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER, vbo); 
-        // triangles are grouped right arm, left arm, rest, so the first-person view can draw one arm alone
-        std::vector<uint8_t> sorted; sorted.reserve(n * 40u);
-        for (int group = 0; group < 3; group++) { if (group < 2) armStart[group] = (int)sorted.size() / 40;
-            for (uint32_t i = 0; i + 2 < n; i += 3) { int bone = verts[i * 40 + 36]; int g = bone == UPPER_R || bone == FORE_R ? 0 : bone == UPPER_L || bone == FORE_L ? 1 : 2; if (g == group) sorted.insert(sorted.end(), verts + i * 40, verts + (i + 3) * 40); }
-            if (group < 2) armCount[group] = (int)sorted.size() / 40 - armStart[group]; }
-        glBufferData(GL_ARRAY_BUFFER, sorted.size(), sorted.data(), GL_STATIC_DRAW);
+        glGenVertexArrays(1, &vao); glGenBuffers(1, &vbo); glBindVertexArray(vao); glBindBuffer(GL_ARRAY_BUFFER, vbo);  glBufferData(GL_ARRAY_BUFFER, n * 40u, verts, GL_STATIC_DRAW);
         for (int i = 0; i < 6; i++) glEnableVertexAttribArray(i);
         glVertexAttribPointer(0, 3, GL_FLOAT, 0, 40, (void*)0); glVertexAttribPointer(1, 3, GL_FLOAT, 0, 40, (void*)12); glVertexAttribPointer(2, 2, GL_FLOAT, 0, 40, (void*)24);
         glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, 1, 40, (void*)32); glVertexAttribPointer(4, 2, GL_UNSIGNED_BYTE, 0, 40, (void*)36); glVertexAttribPointer(5, 2, GL_UNSIGNED_BYTE, 1, 40, (void*)38);
@@ -227,7 +247,6 @@ struct Soldier {
         hat.upload(b.v);
     }
     void draw() const { glBindVertexArray(vao); glDrawArrays(GL_TRIANGLES, 0, count); }
-    void drawArm(int side) const { glBindVertexArray(vao); glDrawArrays(GL_TRIANGLES, armStart[side], armCount[side]); }
     // two-bone reach: poses one arm so its hand lands on `hand`
     void reach(M4* B, int up, V3 from, V3 hand, V3 pole) const {
         int low = up + 1; V3 to = hand - from; float l1 = len(end[up] - joint[up]), l2 = len(end[low] - joint[low]) + .06f, d = clampf(len(to), .05f, l1 + l2 - .005f);
@@ -242,9 +261,30 @@ struct Soldier {
 // ---- the map ----------------------------------------------------------------
 struct World {
     static const int CH = 4;
-    Mesh chunk[CH * CH];
+    Mesh chunk[CH * CH], near[CH * CH];   // near: individual bricks
     void build(const Map& m) {
-        const Theme& t = m.th; Builder b[CH * CH];
+        const Theme& t = m.th; Builder b[CH * CH], fine[CH * CH];
+        // a course of separate bricks standing proud of the wall face: front and four sides each
+        auto lay = [&](Builder& bb, V3 o, V3 du, V3 in, float y0, float y1, V3 col, int mat, float bw, float bh, int seed) {
+            V3 along = norm(du); float wide = len(du);
+            int row = 0;
+            for (float y = y0; y + bh * .6f < y1; y += bh, row++)
+                for (float a = row % 2 ? -bw / 2 : 0; a < wide - .02f; a += bw) {
+                    float a0 = std::max(a, 0.f) + .008f, a1 = std::min(a + bw, wide) - .008f, top = std::min(y + bh, y1) - .016f; if (a1 - a0 < .05f) continue;
+                    unsigned r = (unsigned)(seed * 31 + row * 101 + (int)((a + 1) * 53)); r ^= r << 13; r ^= r >> 17;
+                    if (r % 29 == 0) continue;   // a brick that has fallen out
+                    float out = (r % 13 == 1 ? .003f : .008f + (r % 5) * .0022f); V3 c = col * (.82f + (r >> 3) % 11 * .034f);
+                    auto P = [&](float u, float v, float d) { return o + along * u + V3{0, v, 0} + in * d; };
+                    // four front corners, each knocked about a little; some have a piece broken off
+                    V2 k[4] = {{a0, y}, {a1, y}, {a1, top}, {a0, top}}; float dx[4] = {1, -1, -1, 1}, dy[4] = {1, 1, -1, -1}; V2 f[4];
+                    for (int i = 0; i < 4; i++) { unsigned q = (r >> (i * 5)) & 31; float e = .005f + (q % 7) * .0018f, chip = (r % 6 == 2 && i == (int)((r >> 8) % 4)) ? .04f + (r >> 11) % 5 * .012f : 0;
+                        f[i] = {k[i].x + dx[i] * (e + chip), k[i].y + dy[i] * (e + chip * .7f)}; }
+                    Paint q{c, mat}; float d[4]; for (int i = 0; i < 4; i++) d[i] = out + (((r >> (i * 3)) % 5) - 2.f) * .0012f;
+                    bb.quad(P(f[0].x, f[0].y, d[0]), P(f[1].x, f[1].y, d[1]), P(f[2].x, f[2].y, d[2]), P(f[3].x, f[3].y, d[3]), in, q);
+                    const V3 side[4] = {V3{0, -1, 0}, along, V3{0, 1, 0}, along * -1};
+                    for (int i = 0; i < 4; i++) { int n = (i + 1) % 4; bb.quad(P(k[i].x, k[i].y, 0), P(k[n].x, k[n].y, 0), P(f[n].x, f[n].y, d[n]), P(f[i].x, f[i].y, d[i]), side[i] + in, q); }
+                }
+        };
         const float C = Map::CELL;
         auto rot = [&](V3 p, V3 n) {   // ambient occlusion: how much of the sky and surroundings a point can see
             static const V3 d[7] = {{0, 1, 0}, {.8f, .6f, 0}, {-.8f, .6f, 0}, {0, .6f, .8f}, {0, .6f, -.8f}, {.7f, .1f, .7f}, {-.7f, .1f, -.7f}};
@@ -285,6 +325,15 @@ struct World {
                     int style = (h / 5) % 3; V3 wc = style == 1 ? t.brick : style == 2 ? tint(t.wall, .9f) : t.wall; int wm = style == 1 ? BRICK : PLASTER;
                     face(bb, o + V3{0, .9f, 0}, du, {0, -.9f, 0}, t.base, STONE);
                     face(bb, o + V3{0, Map::WALL, 0}, du, {0, -(Map::WALL - .9f), 0}, wc, wm);
+                    Builder& nb = fine[(j * CH / Map::N) * CH + i * CH / Map::N];
+                    lay(nb, o, du, in, 0, .88f, t.base, STONE, .5f, .22f, h);
+                    if (wm == BRICK) lay(nb, o, du, in, .98f, Map::WALL - .06f, wc, STONE, .4f, .19f, h + 3);
+                    else if ((h + d[0] + d[1] * 2 + 8) % 4 == 0) for (int step = 0; step < 4; step++)   // plaster fallen away to the bricks behind
+                        lay(nb, o + du * (.06f + .02f * ((step * 7 + h) % 3)), du * (.34f - step * .06f), in, .98f + step * .19f, 1.17f + step * .19f, t.brick, STONE, .22f, .19f, h + step);
+                    if ((h + d[0] * 5 + d[1] + 16) % 3 == 0) for (int n = 0; n < 7; n++) {   // broken bricks lying along the wall
+                        unsigned r = (unsigned)(h * 97 + n * 61 + d[0] * 13); V3 at = o + du * ((r % 90) / 100.f + .05f) + in * (.1f + (r >> 7) % 20 / 60.f);
+                        float sz = .6f + (r >> 3) % 6 * .1f;
+                        nb.box({t.brick * (.8f + (r >> 5) % 5 * .08f), STONE}, {.17f * sz, .07f * sz, .1f * sz}, at + V3{0, .03f * sz, 0}, (r % 31) * .2f, ((r >> 9) % 7) * .06f); }
                     V3 mid = o + du * .5f, along = norm(du);
                     float yaw = std::fabs(along.x) > .5f ? 0 : PI / 2;
                     auto deco = [&](V3 size, float y, float outw, V3 col, int mat, float off = 0) { bb.box({col, mat}, size, mid + in * outw + along * off + V3{0, y, 0}, yaw); };
@@ -348,7 +397,7 @@ struct World {
                     for (int f = 0; f < 9; f++) for (int s = 0; s < 6; s++) { float a = f / 9.f * TAU, d = .22f + s * .3f; bb.box({{.33f, .52f, .18f}, LEAF}, {.4f, .03f, .42f - s * .055f}, {tx + .2f + std::cos(a) * d, y + 3.2f + .35f - s * s * .055f, tz + std::sin(a) * d}, -a, .3f - s * .2f); } }
             }
         }
-        for (int c = 0; c < CH * CH; c++) { chunk[c].mn = {1e9f, 1e9f, 1e9f}; chunk[c].mx = {-1e9f, -1e9f, -1e9f}; chunk[c].upload(b[c].v); }
+        for (int c = 0; c < CH * CH; c++) { chunk[c].mn = {1e9f, 1e9f, 1e9f}; chunk[c].mx = {-1e9f, -1e9f, -1e9f}; chunk[c].upload(b[c].v); near[c].mn = {1e9f, 1e9f, 1e9f}; near[c].mx = {-1e9f, -1e9f, -1e9f}; near[c].upload(fine[c].v); }
     }
 };
 
@@ -376,30 +425,45 @@ void main(){
  vec3 N=normalize(vN);
 #ifdef SKIN
  vec3 albedo=pow(texture(uSkin,vUv).rgb*vCol.rgb,vec3(2.2)); int layer=8;
+ // woven cloth grain and wrinkle bumps, pinned to the body's rest pose so they move with it
+ vec3 sw=pow(abs(normalize(vLN)),vec3(4.0)); sw/=sw.x+sw.y+sw.z; vec3 sp=vL*5.0;
+ vec4 weave=texture(uTex,vec3(sp.zy,8))*sw.x+texture(uTex,vec3(sp.xz,8))*sw.y+texture(uTex,vec3(sp.xy,8))*sw.z;
+ albedo*=clamp(pow(weave.g*2.0,1.6),0.55,1.5); float smoothness=weave.a*0.6;
+ vec2 bump=(texture(uNorm,vec3(sp.xy,8)).xy+texture(uNorm,vec3(sp.zy*0.4,7)).xy)-1.0; N=normalize(N+vec3(bump.x,bump.y,bump.x*0.5)*0.7);
 #else
  vec3 nl=normalize(vLN), w=pow(abs(nl),vec3(6.0)); w/=w.x+w.y+w.z;
  vec3 p=vL*uScale; int layer=int(vMat+0.5);
  if(layer==12){ o=vec4(vCol.rgb*1.15,1.0); return; }
+ if(layer==14){ vec3 n=normalize(vN), V=normalize(uCam-vW), R=reflect(-V,n); float f=pow(1.0-abs(dot(n,V)),3.0);
+  vec3 c=mix(vec3(0.015,0.03,0.05), mix(uBounce,uAmb*1.4,smoothstep(-0.25,0.35,R.y)), 0.35+0.65*f);
+  c+=mix(vec3(0.35,0.08,0.45),vec3(0.05,0.4,0.3),clamp(R.x*2.0+R.y+0.4,0.0,1.0))*0.22;   // coating
+  c+=uSunCol*pow(max(dot(R,uSunDir),0.0),60.0)*0.9;
+  o=vec4(pow(c,vec3(1.0/2.2)),1.0); return; }
  vec2 ux=p.zy, uy=p.xz, uz=p.xy; float cavity=1.0;
  // parallax: recessed joints shift with the view, so bricks and paving stand out
  if(uRelief>0.5 && (layer==1||layer==3||layer==4)){ vec3 e=normalize(uCam-vW);
   float hx=texture(uNorm,vec3(ux,layer)).a, hy=texture(uNorm,vec3(uy,layer)).a, hz=texture(uNorm,vec3(uz,layer)).a;
   ux-=e.zy/max(abs(e.x),0.35)*(1.0-hx)*0.06; uy-=e.xz/max(abs(e.y),0.35)*(1.0-hy)*0.06; uz-=e.xy/max(abs(e.z),0.35)*(1.0-hz)*0.06;
   float h=hx*w.x+hy*w.y+hz*w.z; cavity=mix(0.35,1.0,smoothstep(0.45,0.95,h)); }
- vec3 t=texture(uTex,vec3(ux,layer)).rgb*w.x+texture(uTex,vec3(uy,layer)).rgb*w.y+texture(uTex,vec3(uz,layer)).rgb*w.z;
+ vec4 t4=texture(uTex,vec3(ux,layer))*w.x+texture(uTex,vec3(uy,layer))*w.y+texture(uTex,vec3(uz,layer))*w.z;
+ vec3 t=t4.rgb; float smoothness=t4.a;
  vec3 albedo=pow(vCol.rgb,vec3(2.2))*pow(t*2.0,vec3(2.0))*cavity;
+ if(layer==11){   // worn gunmetal: scratches show brighter, shinier steel
+  float scratch=smoothstep(0.56,0.72,texture(uTex,vec3(p.zy*0.6,6)).g*w.x+texture(uTex,vec3(p.xz*0.6,6)).g*w.y+texture(uTex,vec3(p.xy*0.6,6)).g*w.z);
+  albedo=mix(albedo,vec3(0.22,0.21,0.19),scratch*0.6); smoothness=mix(smoothness,0.85,scratch); }
  // triplanar normal maps
  vec2 nx=texture(uNorm,vec3(ux,layer)).xy*2.0-1.0, ny=texture(uNorm,vec3(uy,layer)).xy*2.0-1.0, nz=texture(uNorm,vec3(uz,layer)).xy*2.0-1.0;
  vec3 bend=w.x*vec3(0.0,-nx.y,nx.x)+w.y*vec3(ny.x,0.0,-ny.y)+w.z*vec3(nz.x,-nz.y,0.0);
- N=normalize(mat3(uModel)*(nl+bend*0.9));
+ N=normalize(mat3(uModel)*(nl+bend*1.35));
 #endif
  float ndl=max(dot(N,uSunDir),0.0), sh=1.0;
  if(uShade<0.0){ if(uQuality>0.5){ sh=min(pcf(uStatic,vS,1.0/2048.0), pcf(uMoving,vD,1.0/1024.0)); } } else sh=uShade;
  float ao=uAO>0.5?vCol.a:1.0; ao*=ao*0.5+0.5;
  vec3 hemi=mix(uBounce,uAmb,N.y*0.5+0.5);
  vec3 V=normalize(uCam-vW), H=normalize(V+uSunDir);
- float gloss = layer==11 ? 48.0 : layer==6 ? 28.0 : layer==1 ? 18.0 : 8.0;
- float spec = layer==11 ? 0.55 : layer==6 ? 0.22 : layer==1 ? 0.06 : 0.015;
+ float metal = layer==11 ? 1.0 : layer==6 ? 0.6 : 0.0;
+ float gloss = mix(4.0, 70.0, smoothness*smoothness) + metal*14.0;
+ float spec = 0.012 + smoothness*smoothness*0.3 + metal*0.22;
  float fres=pow(1.0-max(dot(N,V),0.0),5.0);
  vec3 c=albedo*(uSunCol*ndl*sh*1.65 + hemi*ao*1.25) + uSunCol*pow(max(dot(N,H),0.0),gloss)*spec*sh*ndl*4.0 + uAmb*fres*spec*ao;
  float d=length(uCam-vW), f=clamp((d-18.0)/110.0,0.0,0.65);
@@ -432,6 +496,11 @@ void main(){ vec3 d=normalize(uFwd+uRight*v.x+uUp*v.y); vec3 c=mix(uLow,uTop,pow
  o=vec4(c*uBright,1.0); })";
 static const char* FX_VS = R"(layout(location=0) in vec3 aPos; layout(location=1) in vec2 aUv; layout(location=2) in vec4 aCol; uniform mat4 uVP; out vec2 vUv; out vec4 vCol; void main(){ vUv=aUv; vCol=aCol; gl_Position=uVP*vec4(aPos,1.0); })";
 static const char* FX_FS = R"(in vec2 vUv; in vec4 vCol; out vec4 o; void main(){ float d=dot(vUv,vUv); o=vec4(vCol.rgb, vCol.a*clamp(1.0-d,0.0,1.0)); })";
+
+static const char* SMOKE_FS = R"(precision mediump sampler3D; in vec2 vUv; in vec4 vCol; uniform sampler3D uNoise; out vec4 o;
+void main(){ float d=dot(vUv,vUv); if(d>1.0) discard; vec3 q=vec3(vUv*0.11+vCol.r*3.1, vCol.b+vCol.r);
+ float n=texture(uNoise,q).r*0.65+texture(uNoise,q*2.6).r*0.35; float a=vCol.a*smoothstep(1.0,0.15,d+(0.5-n)*1.3);
+ float light=clamp(0.42+vCol.g*0.34+vUv.y*0.12+(n-0.5)*0.5,0.0,1.0); o=vec4(mix(vec3(0.30,0.32,0.35),vec3(0.86,0.86,0.84),light),a); })";
 
 struct ShadowMap {
     GLuint tex = 0, fbo = 0; int size = 0; M4 vp;

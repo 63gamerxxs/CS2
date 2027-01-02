@@ -7,7 +7,7 @@ enum Screen { HOME, PLAY, SETTINGS, ARMORY, MATCH, PAUSE, BUY, SCORES, LAYOUT };
 struct Control { const char* id; const char* label; float x, y, r; };   // x,y: fraction of the screen; r: fraction of its height
 inline std::vector<Control> defaultControls() {
     return {{"move", "", .14f, .70f, .17f}, {"fire", "FIRE", .86f, .64f, .095f}, {"fire2", "FIRE", .07f, .45f, .055f}, {"jump", "JUMP", .93f, .47f, .062f}, {"crouch", "DUCK", .93f, .84f, .062f},
-            {"aim", "AIM", .79f, .44f, .055f}, {"reload", "RELOAD", .75f, .80f, .055f}, {"switch", "SWAP", .69f, .66f, .048f}, {"use", "USE", .77f, .28f, .055f}, {"buy", "BUY", .045f, .565f, .042f}, {"look", "INSPECT", .66f, .86f, .042f}, {"pause", "II", .255f, .07f, .035f}};
+            {"aim", "AIM", .79f, .44f, .055f}, {"reload", "RELOAD", .75f, .80f, .055f}, {"switch", "SWAP", .69f, .66f, .048f}, {"use", "USE", .77f, .28f, .055f}, {"buy", "BUY", .045f, .565f, .042f}, {"look", "INSPECT", .66f, .86f, .042f}, {"smoke", "SMOKE", .84f, .27f, .045f}, {"pause", "II", .255f, .07f, .035f}};
 }
 
 struct App {
@@ -74,6 +74,7 @@ struct App {
         std::string id = c.id; Game& g = *game;
         if (id == "use") return g.mode == COMPETITIVE && (g.canPlant(g.me()) || g.canDefuse(g.me()));
         if (id == "buy") return g.canBuy();
+        if (id == "smoke") return g.mode != AIM && (g.mode == PRACTICE || g.smokesLeft > 0);
         if (id == "aim") return weapons()[g.me().weapon()].zoom > 0;
         return true;
     }
@@ -87,6 +88,7 @@ struct App {
         else if (r == "buy") screen = BUY;
         else if (r == "pause") screen = PAUSE;
         else if (r == "look") render.view.inspect = 2.4f;
+        else if (r == "smoke") pad.events.push_back("smoke");
     }
     void held() {
         pad.fire = pad.jump = false; pad.move = {};
@@ -222,6 +224,7 @@ struct App {
         else if (id == "switch") { L(-.8f, -.35f, .5f, -.35f); ui.tri(P(.4f, -.7f), P(.95f, -.35f), P(.4f, 0), c); L(-.5f, .45f, .8f, .45f); ui.tri(P(-.4f, .1f), P(-.95f, .45f), P(-.4f, .8f), c); }
         else if (id == "use") { for (int i = 0; i < 4; i++) R(-.55f + i * .3f, i == 0 || i == 3 ? -.55f : -.85f, .22f, 1.1f); R(-.55f, .1f, 1.12f, .7f); L(-.5f, .55f, -.95f, 0); }
         else if (id == "buy") { L(-.95f, -.65f, -.6f, -.65f); L(-.6f, -.65f, -.3f, .35f); L(-.3f, .35f, .65f, .35f); L(.65f, .35f, .9f, -.35f); L(-.5f, -.35f, .9f, -.35f); ui.disc(x - .2f * s, y + .72f * s, s * .18f, c); ui.disc(x + .52f * s, y + .72f * s, s * .18f, c); }
+        else if (id == "smoke") { R(-.38f, -.4f, .76f, 1.3f); R(-.22f, -.65f, .44f, .25f); L(0, -.75f, .6f, -.75f); L(.6f, -.75f, .6f, -.2f); }
         else if (id == "look") { arc(0, .55f, 1.05f, PI * 1.18f, PI * 1.82f); arc(0, -.55f, 1.05f, PI * .18f, PI * .82f); ui.disc(x, y, s * .32f, c); }
         else if (id == "health") { R(-.3f, -1, .6f, 2); R(-1, -.3f, .7f, .6f); R(.3f, -.3f, .7f, .6f); }
         else if (id == "armor") { ui.tri(P(-.85f, -.9f), P(.85f, -.9f), P(.85f, 0), c); ui.tri(P(-.85f, -.9f), P(.85f, 0), P(-.85f, 0), c); ui.tri(P(-.85f, 0), P(.85f, 0), P(0, 1), c); }
@@ -241,16 +244,27 @@ struct App {
         Game& g = *game; const Map& m = g.map; Actor& me = g.me(); float scale = r / 22 * set("radar_zoom"), a = set("radar_rotate") > 0 ? me.yaw : 0, ca = std::cos(a), sa = std::sin(a);
         auto to = [&](V3 p) { float dx = p.x - me.body.pos.x, dz = p.z - me.body.pos.z; return V2{x + (dx * ca - dz * sa) * scale, y + (dx * sa + dz * ca) * scale}; };
         ui.disc(x, y, r, {.03f, .05f, .06f, .72f});
-        for (int j = 0; j < Map::N; j++) for (int i = 0; i < Map::N; i++) {
-            if (!m.walkable(i, j)) continue;
-            V3 c = Map::center(i, j); V2 mid = to(c); if (std::hypot(mid.x - x, mid.y - y) > r - scale * 1.5f) continue;
-            V2 q[4] = {to(c + V3{-1, 0, -1}), to(c + V3{1, 0, -1}), to(c + V3{1, 0, 1}), to(c + V3{-1, 0, 1})};
-            ui.quad(q, m.g[i][j] == 'A' || m.g[i][j] == 'B' ? Col{.75f, .45f, .25f, .75f} : Col{.6f, .65f, .68f, .6f});
+        // walkable ground sampled between cell centres, so corners come out rounded instead of stair-stepped
+        auto open = [&](float wx, float wz) {
+            float gx = wx / Map::CELL - .5f, gz = wz / Map::CELL - .5f; int i = (int)std::floor(gx), j = (int)std::floor(gz); float fx = gx - i, fz = gz - j;
+            return (m.walkable(i, j) * (1 - fx) + m.walkable(i + 1, j) * fx) * (1 - fz) + (m.walkable(i, j + 1) * (1 - fx) + m.walkable(i + 1, j + 1) * fx) * fz;
+        };
+        const float grain = Map::CELL / 3;
+        for (float wz = 0; wz < Map::N * Map::CELL; wz += grain) for (float wx = 0; wx < Map::N * Map::CELL; wx += grain) {
+            V2 mid = to({wx + grain / 2, 0, wz + grain / 2}); if (std::hypot(mid.x - x, mid.y - y) > r - grain * scale) continue;
+            const V2 c[4] = {{wx, wz}, {wx + grain, wz}, {wx + grain, wz + grain}, {wx, wz + grain}}; float f[4]; for (int i = 0; i < 4; i++) f[i] = open(c[i].x, c[i].y) - .5f;
+            V2 poly[8], edge[4]; int n = 0, e = 0;
+            for (int i = 0; i < 4; i++) { int k = (i + 1) % 4; if (f[i] >= 0) poly[n++] = to({c[i].x, 0, c[i].y});
+                if ((f[i] >= 0) != (f[k] >= 0)) { float t = f[i] / (f[i] - f[k]); V2 cut = to({c[i].x + (c[k].x - c[i].x) * t, 0, c[i].y + (c[k].y - c[i].y) * t}); poly[n++] = cut; edge[e++] = cut; } }
+            char site = m.cellChar({wx + grain / 2, 0, wz + grain / 2});
+            Col fill = site == 'A' || site == 'B' ? Col{.75f, .48f, .27f, .85f} : Col{.52f, .58f, .62f, .75f};
+            for (int i = 1; i + 1 < n; i++) ui.tri(poly[0], poly[i], poly[i + 1], fill);
+            for (int i = 0; i + 1 < e; i += 2) ui.line(edge[i].x, edge[i].y, edge[i + 1].x, edge[i + 1].y, 1.6f * ui.u, {.88f, .91f, .93f, .9f});
         }
         auto inside = [&](V2 p) { float dx = p.x - x, dy = p.y - y, l = std::hypot(dx, dy), k = l > r * .92f ? r * .92f / l : 1; return V2{x + dx * k, y + dy * k}; };
         for (auto& o : g.actors) {
             if (!o.alive || o.id == 0) continue;
-            bool friendly = o.team == me.team; if (!friendly && !g.canSee(me, o)) continue;
+            bool friendly = o.team == me.team; if (!friendly && !(me.alive && Game::inView(me, o.body.pos) && g.canSee(me, o))) continue;
             V2 p = inside(to(o.body.pos)); ui.disc(p.x, p.y, 4.5f * ui.u, friendly ? (o.team == 1 ? TEAM_T : TEAM_CT) : RED);
         }
         if (g.planted || (g.dropped && me.team == 1)) { V2 p = inside(to(g.bombPos)); ui.disc(p.x, p.y, 5 * ui.u, g.time - std::floor(g.time) < .5f ? RED : ACCENT); }
@@ -268,9 +282,16 @@ struct App {
             ui.text(g.title, cx, H * .14f, 40 * u, WHITE, 1); ui.text(g.sub, cx, H * .14f + 48 * u, 20 * u, me.team == 1 ? TEAM_T : TEAM_CT, 1);
             return;
         }
+        for (auto& s : g.smokes) {   // standing inside a cloud: nothing but grey
+            V3 d = me.eyePos() - s.p - V3{0, 1, 0}; float r = smokeRadius(s.t), in = r > 0 ? clampf((r - len(d)) / 1.2f, 0, 1) * clampf((17 - s.t) / 2, 0, 1) : 0;
+            if (in > 0) ui.rect(0, 0, W, H, {.55f, .56f, .57f, in * .93f});
+        }
         if (me.scope && w.kind == SNIPER && me.alive) {
             float r = H * .46f; ui.disc(cx, cy, W, {0, 0, 0, 1}, r);
-            float t = set("sniper_width") * u; ui.rect(cx - r, cy - t, r * 2, t * 2, {0, 0, 0, .9f}); ui.rect(cx - t, cy - r, t * 2, r * 2, {0, 0, 0, .9f});
+            float t = set("sniper_width") * u;
+            ui.disc(cx, cy, r, {.25f, .55f, .8f, .07f}); for (int i = 0; i < 6; i++) ui.disc(cx, cy, r - i * 7 * u, {0, 0, 0, .34f - i * .055f}, r - (i + 1) * 7 * u);   // lens tint and dark rim
+            for (int i = 1; i <= 4; i++) for (float s : {-1.f, 1.f}) { ui.disc(cx + s * i * 44 * u, cy, 4 * u, {0, 0, 0, .9f}); ui.disc(cx, cy + s * i * 44 * u, 4 * u, {0, 0, 0, .9f}); }
+            ui.rect(cx - r, cy - t, r * 2, t * 2, {0, 0, 0, .9f}); ui.rect(cx - t, cy - r, t * 2, r * 2, {0, 0, 0, .9f});
         } else if (me.alive) crosshair(cx, cy, (std::hypot(me.body.vel.x, me.body.vel.z) * 2.5f + (me.body.ground ? 0 : 22) + me.shotAnim * 9) * u);
         if (g.hitT > 0) for (float sx : {-1.f, 1.f}) for (float sy : {-1.f, 1.f}) ui.line(cx + sx * 8 * u, cy + sy * 8 * u, cx + sx * 18 * u, cy + sy * 18 * u, 3 * u, g.hitHead ? RED : WHITE);
         if (g.hurtT > 0) { float a = -g.hurtAngle - PI / 2; for (int i = -4; i <= 4; i++) { float p = a + i * .07f, q = p + .07f; ui.line(cx + std::cos(p) * 150 * u, cy + std::sin(p) * 150 * u, cx + std::cos(q) * 150 * u, cy + std::sin(q) * 150 * u, 12 * u, RED.alpha(g.hurtT)); } ui.rect(0, 0, W, H, {.6f, 0, 0, g.hurtT * .16f}); }
@@ -310,18 +331,18 @@ struct App {
         ui.text(std::to_string(me.armor), cx - 72 * u, H - 42 * u, 19 * u, DIM, 2);
         ui.rect(cx - 258 * u, H - 16 * u, 186 * u * me.hp / 100, 3 * u, me.hp <= 25 ? RED : WHITE);
         ui.rect(cx + 60 * u, H - 54 * u, 210 * u, 44 * u, PANEL);
-        if (w.kind != MELEE) {
+        if (!me.alive) {} else if (w.kind != MELEE) {
             int s = me.ammoSlot(); ui.text(std::to_string(me.mag[s]), cx + 150 * u, H - 50 * u, 32 * u, me.mag[s] <= w.mag / 5 ? RED : hud, 2);
             ui.text("/ " + std::to_string(me.reserve[s]), cx + 160 * u, H - 40 * u, 19 * u, DIM);
         } else ui.text(w.name, cx + 165 * u, H - 42 * u, 19 * u, WHITE, 1);
-        if (me.reload > 0) { ui.text("RELOADING", cx, cy + 60 * u, 18 * u, WHITE, 1); ui.rect(cx - 70 * u, cy + 84 * u, 140 * u * (1 - me.reload / w.reload), 4 * u, ACCENT); }
+        if (me.alive && me.reload > 0) { ui.text("RELOADING", cx, cy + 60 * u, 18 * u, WHITE, 1); ui.rect(cx - 70 * u, cy + 84 * u, 140 * u * (1 - me.reload / w.reload), 4 * u, ACCENT); }
         if (g.progress > 0) { ui.rect(cx - 120 * u, cy + 100 * u, 240 * u, 12 * u, PANEL); ui.rect(cx - 120 * u, cy + 100 * u, 240 * u * g.progress, 12 * u, ACCENT); }
 
         // weapon list on the right edge: tap to equip
         const int carried[3] = {me.primary, me.secondary, 0}; int row = 0;
         for (int s = 0; s < 3; s++) {
-            if (carried[s] < 0) continue;
-            float y = H * .17f + row++ * 52 * u; bool on = me.slot == s;
+            if (carried[s] < 0 || !me.alive) continue;
+            float y = std::max(H * .17f, fy + 6 * u) + row++ * 52 * u; bool on = me.slot == s;
             ui.rect(W - 192 * u, y, 184 * u, 48 * u, on ? Col{.1f, .12f, .15f, .85f} : PANEL.alpha(.6f));
             if (on) ui.rect(W - 11 * u, y, 3 * u, 48 * u, ACCENT);
             gunIcon(carried[s], W - 100 * u, y + 18 * u, 140 * u, 26 * u, on ? WHITE : DIM);
@@ -330,7 +351,7 @@ struct App {
         }
         if (g.titleT > 0) { float a = std::min(1.f, g.titleT); if (!g.title.empty()) ui.text(g.title, cx, H * .2f, 34 * u, WHITE.alpha(a), 1); ui.text(g.sub, cx, H * .2f + 42 * u, 18 * u, ACCENT.alpha(a), 1); }
         if (g.mode == AIM) ui.text("Hits " + std::to_string(g.hits) + " / " + std::to_string(g.fired), cx, 58 * u, 22 * u, ACCENT, 1);
-        if (!me.alive && g.phase != DONE) ui.text("SPECTATING", cx, H - 110 * u, 22 * u, DIM, 1);
+        if (!me.alive && g.phase != DONE) ui.text("SPECTATING", cx, H - 110 * u, 22 * u, DIM, 1);   // own ammo is hidden while dead
 
         float alpha = set("btn_alpha");
         for (auto& c : controls) if (enabled(c)) drawControl(c, alpha);

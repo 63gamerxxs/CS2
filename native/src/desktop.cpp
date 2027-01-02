@@ -48,6 +48,12 @@ static int selftest() {
     assert(after < eye && eye - after < .2f);
     for (int i = 0; i < 30; i++) app.game->step(1 / 60.f, app.pad);
     assert(me.body.eye < 1.2f);
+    {   // a bot facing away does not see you; a noise gives only a rough position, and a lost target is checked
+        Game g(app.set, app.audio, maps()[0], DEATHMATCH, 2); Actor& you = g.me(); Actor* b = nullptr; for (auto& a : g.actors) if (a.bot && a.team != you.team) { b = &a; break; }
+        assert(b); b->body.pos = you.body.pos + V3{0, 0, -6}; b->yaw = PI; assert(Game::inView(*b, you.body.pos));
+        b->yaw = 0; assert(!Game::inView(*b, you.body.pos));
+        g.hear(*b, you.body.pos); assert(b->heardT > 0 && flat(b->heard, you.body.pos) <= 1.f);
+    }
     puts("selftest ok");
     return 0;
 }
@@ -81,6 +87,10 @@ int main(int argc, char** argv) {
     app.mapIndex = 0; app.start(PRACTICE);
     { Actor& me = app.game->me(); Actor& o = app.game->actors[1]; o.body.pos = me.body.pos + V3{0, 0, 4}; me.yaw = PI; o.yaw = 0; app.game->actors[2].body.pos = me.body.pos + V3{1.6f, 0, 5}; app.game->actors[2].body.height = Move::DUCK; app.game->actors[3].body.pos = me.body.pos + V3{-1.8f, 0, 6}; app.game->actors[3].alive = false; app.game->actors[3].dead = 2; app.game->actors[3].out = 9; }
     app.game->me().draw = 0; app.game->me().slot = 0; for (int i = 0; i < 4; i++) app.frame(1 / 60.f, W, H); shot(app, dir, "soldiers");
+    { Actor& me = app.game->me(); app.game->throwSmoke(me); for (int i = 0; i < 200; i++) app.game->step(1 / 60.f, app.pad); assert(app.game->smokes.size() == 1);
+      V3 c = app.game->smokes[0].p + V3{0, 1, 0}; assert(app.game->smoked(c + V3{8, 0, 0}, c - V3{8, 0, 0})); }
+    shot(app, dir, "smoke");
+    { Actor& me = app.game->me(); float y = me.yaw; me.yaw = y + 1.1f; app.game->smokes[0] = {me.body.pos + dirFrom(me.yaw, 0) * 9, {}, 5}; shot(app, dir, "smoke_far"); app.game->smokes.clear(); me.yaw = y; }
     app.screen = BUY; shot(app, dir, "buy");
     app.screen = LAYOUT; shot(app, dir, "layout");
     // frame cost on this machine's software renderer, for comparing changes only

@@ -7,10 +7,10 @@ namespace gfx {
 struct ViewState { float bob = 0, swayX = 0, swayY = 0, shade = 1, lastYaw = 0, lastPitch = 0, inspect = 0; };
 
 struct Renderer {
-    GLuint noise = 0, skin = 0, skinDepth = 0, normals = 0, lit = 0, depth = 0, sky = 0, fx = 0, tex = 0, fxVao = 0, fxVbo = 0, fbo = 0, color = 0, zbuf = 0; int fw = 0, fh = 0, drawn = 0;
+    GLuint smoke = 0, noise = 0, skin = 0, skinDepth = 0, normals = 0, lit = 0, depth = 0, sky = 0, fx = 0, tex = 0, fxVao = 0, fxVbo = 0, fbo = 0, color = 0, zbuf = 0; int fw = 0, fh = 0, drawn = 0;
     std::unique_ptr<World> world; const Map* loaded = nullptr;
     Soldier soldiers[2];
-    struct Held { Mesh body, mag, bolt; GunInfo info; bool hasLeft; };
+    struct Held { Mesh body, mag, bolt, right, left; GunInfo info; bool hasLeft; };
     std::map<int, std::unique_ptr<Held>> held;
     ShadowMap still, moving;
     Mesh bomb, ball;
@@ -19,13 +19,13 @@ struct Renderer {
     int aniso = 0;   // 0: the driver has no anisotropic filtering; -1: not applied yet
 
     void init() {   // also called again when Android hands us a fresh GL context
-        lit = program(LIT_VS, LIT_FS); depth = program(DEPTH_VS, DEPTH_FS); sky = program(SKY_VS, SKY_FS); fx = program(FX_VS, FX_FS);
+        lit = program(LIT_VS, LIT_FS); depth = program(DEPTH_VS, DEPTH_FS); sky = program(SKY_VS, SKY_FS); fx = program(FX_VS, FX_FS); smoke = program(FX_VS, SMOKE_FS);
         skin = program(SKIN_VS, LIT_FS, "#define SKIN\n"); skinDepth = program(SKIN_VS, DEPTH_FS);
         { std::vector<uint8_t> n(32 * 32 * 32); uint32_t s = 2463534242u; for (auto& x : n) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; x = (uint8_t)s; }
           glGenTextures(1, &noise); glBindTexture(GL_TEXTURE_3D, noise); glPixelStorei(GL_UNPACK_ALIGNMENT, 1); glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, 32, 32, 32, 0, GL_RED, GL_UNSIGNED_BYTE, n.data());
           for (GLenum k : {GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER}) glTexParameteri(GL_TEXTURE_3D, k, GL_LINEAR);
           for (GLenum k : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R}) glTexParameteri(GL_TEXTURE_3D, k, GL_REPEAT); }
-        tex = surfaces("color.jpg"); normals = surfaces("normal.jpg", "height.jpg");
+        tex = surfaces("color.jpg", "smooth.jpg"); normals = surfaces("normal.jpg", "height.jpg");
         glGenVertexArrays(1, &fxVao); glGenBuffers(1, &fxVbo); glBindVertexArray(fxVao); glBindBuffer(GL_ARRAY_BUFFER, fxVbo);
         for (int i = 0; i < 3; i++) glEnableVertexAttribArray(i);
         glVertexAttribPointer(0, 3, GL_FLOAT, 0, 36, (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, 0, 36, (void*)12); glVertexAttribPointer(2, 4, GL_FLOAT, 0, 36, (void*)20);
@@ -36,7 +36,7 @@ struct Renderer {
         held.clear(); world.reset(); loaded = nullptr; still = {}; moving = {}; fbo = color = zbuf = 0; fw = fh = 0;
     }
     void load(const Map& m, int quality) {
-        if (loaded != &m) { if (world) for (auto& c : world->chunk) { glDeleteVertexArrays(1, &c.vao); glDeleteBuffers(1, &c.vbo); }
+        if (loaded != &m) { if (world) for (auto* set : {world->chunk, world->near}) for (int c = 0; c < World::CH * World::CH; c++) { glDeleteVertexArrays(1, &set[c].vao); glDeleteBuffers(1, &set[c].vbo); }
             world = std::make_unique<World>(); world->build(m); loaded = &m; still.size = 0; }
         int want = quality >= 2 ? 2048 : 1024;
         if (still.size != want) { still.init(want); moving.init(want / 2); bakeShadow(m); }
@@ -52,9 +52,11 @@ struct Renderer {
     Held& weapon(int wi, int team) {
         auto& h = held[wi * 4 + team];
         if (!h) {
-            h = std::make_unique<Held>(); Builder body, mag, bolt;
+            h = std::make_unique<Held>(); Builder body, mag, bolt, r, l;
             h->info = gun(weapons()[wi], body, mag, bolt); h->hasLeft = h->info.left.x != 0 || h->info.left.y != 0;
-            h->body.upload(body.v); h->mag.upload(mag.v); h->bolt.upload(bolt.v);
+            arm(r, team, 1, {0, h->info.grip.y, -h->info.grip.x});
+            if (h->hasLeft) arm(l, team, -1, {-.004f, h->info.left.y - .004f, -h->info.left.x});
+            h->body.upload(body.v); h->right.upload(r.v); h->left.upload(l.v); h->mag.upload(mag.v); h->bolt.upload(bolt.v);
         }
         return *h;
     }
@@ -181,6 +183,10 @@ struct Renderer {
         }
         M4 id; drawn = 0;
         for (auto& c : world->chunk) if (visible(vp, c)) { put(lit, c, id); drawn++; }
+        if (set("relief") > 0) for (auto& c : world->near) {   // bricks only within a few strides
+            V3 d{std::max({c.mn.x - eye.x, 0.f, eye.x - c.mx.x}), 0, std::max({c.mn.z - eye.z, 0.f, eye.z - c.mx.z})};
+            if (c.count && len(d) < (quality >= 2 ? 18.f : 9.f) && visible(vp, c)) put(lit, c, id);
+        }
         glDisable(GL_CULL_FACE);
         glUniform1f(U(lit, "uScale"), 2.5f);
         for (auto& a : g.actors) if (shown(a) && (flat(a.body.pos, eye) < 3 || dot(a.body.pos - eye, dirFrom(yaw, 0)) > -1)) soldierDraw(false, a);
@@ -202,6 +208,7 @@ struct Renderer {
           glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_3D, noise); glUniform1i(U(sky, "uNoise"), 0); glBindVertexArray(0); glDrawArrays(GL_TRIANGLES, 0, 3); }
         glDepthMask(1); glDepthFunc(GL_LESS); glUseProgram(lit);
         effects(g, vp, viewM, orbit >= 0);
+        smokeDraw(g, vp, viewM, eye, quality);
 
         // held weapon, drawn over the world with its own field of view
         const Actor& a = *watch;
@@ -211,7 +218,6 @@ struct Renderer {
             glUniform1f(U(lit, "uShade"), view.shade); glUniform1f(U(lit, "uScale"), 7.f);
             M4 vvp = M4::perspective(set("vm_fov") * PI / 180 * .96f, aspect, .02f, 10) * viewM;
             glUniformMatrix4fv(U(lit, "uVP"), 1, 0, vvp.m);
-            glUseProgram(skin); glUniformMatrix4fv(U(skin, "uVP"), 1, 0, vvp.m); glUniform1f(U(skin, "uShade"), view.shade); glUseProgram(lit);
             drawHeld(a, set, M4::move(eye) * M4::rotY(yaw) * M4::rotX(pitch), dt);
         }
         glBindVertexArray(0); glDisable(GL_DEPTH_TEST);
@@ -249,20 +255,35 @@ struct Renderer {
         if (w.kind == MELEE) { float sw = a.shotAnim > 0 ? std::sin((1 - a.shotAnim) * PI) : 0; rot.y += .25f - sw * 1.5f; rot.x -= sw * .6f; pos.z -= sw * .12f; }
         M4 m = camera * M4::scale({set("left_hand") > 0 ? -1.f : 1.f, 1, 1}) * M4::move(pos) * M4::rotY(rot.y) * M4::rotX(rot.x) * M4::rotZ(rot.z);
         put(lit, h.body, m); put(lit, h.mag, m * M4::move(mag)); put(lit, h.bolt, m * M4::move(bolt));
-        // arms: the soldier model's own, with shoulders just below and behind the camera
-        Soldier& s2 = soldiers[a.team - 1];
-        M4 local = M4::move(pos) * M4::rotY(rot.y) * M4::rotX(rot.x) * M4::rotZ(rot.z), root = camera * M4::scale({set("left_hand") > 0 ? -1.f : 1.f, 1, 1});
-        V3 hand[2] = {local.point({.012f, h.info.grip.y - .02f, -h.info.grip.x + .04f}), local.point(h.hasLeft ? V3{-.03f, h.info.left.y - .045f, -h.info.left.x + .04f} + left : V3{})};
-        glUseProgram(skin); glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s2.tex); glActiveTexture(GL_TEXTURE0);
-        for (int i = 0; i < (h.hasLeft ? 2 : 1); i++) {
-            M4 B[BONES]; int up = i ? UPPER_L : UPPER_R;
-            s2.reach(B, up, {i ? -.3f : .36f, -.34f, i ? -.16f : -.04f}, hand[i], {i ? -1.f : 1.f, -.6f, 0});
-            B[CHEST] = B[up];
-            M4 w[BONES]; for (int b = 0; b < BONES; b++) w[b] = root * B[b];
-            glUniformMatrix4fv(U(skin, "uBones"), BONES, 0, w[0].m); s2.drawArm(i);
-        }
-        glUseProgram(lit);
+        put(lit, h.right, m);
+        if (h.hasLeft) put(lit, h.left, m * M4::move(left));
         if (a.shotAnim > .65f && w.kind != MELEE && !w.silenced) flash(camera * M4::scale({set("left_hand") > 0 ? -1.f : 1.f, 1, 1}) * M4::move(pos) * M4::rotY(rot.y) * M4::rotX(rot.x), {0, .02f, -h.info.muzzle - .04f});
+    }
+
+    // Soft, noise-eroded puffs, lit from above, drawn far to near.
+    void smokeDraw(const Game& g, const M4& vp, const M4& viewM, V3 eye, int quality) {
+        if (g.smokes.empty()) return;
+        struct Puff { V3 p; float size, alpha, seed, d; }; std::vector<Puff> puffs;
+        int n = quality >= 2 ? 44 : 24;
+        for (auto& s : g.smokes) {
+            float r = smokeRadius(s.t), fade = clampf((17 - s.t) / 3, 0, 1);
+            if (r > 0 && len(eye - s.p - V3{0, 1, 0}) < r - 1.3f && fade > .9f) continue;   // fully inside: the screen is covered anyway
+            if (r <= 0) { puffs.push_back({s.p, .09f, 1, .3f, len(s.p - eye)}); continue; }   // the canister in flight
+            for (int i = 0; i < n; i++) {
+                float k = (i + .5f) / n, h = 1 - 2 * k, q = std::sqrt(std::max(0.f, 1 - h * h)), a = i * 2.39996f + s.t * .07f * (i % 2 ? 1 : -1), depth = .35f + .65f * std::fmod(i * .618f, 1.f);
+                V3 p = s.p + V3{std::cos(a) * q * r * depth, 1.05f + h * r * .42f * depth, std::sin(a) * q * r * depth};
+                puffs.push_back({p, r * (quality >= 2 ? .42f : .52f), .8f * fade, std::fmod(i * .137f, 1.f), len(p - eye)});
+            }
+        }
+        std::sort(puffs.begin(), puffs.end(), [](const Puff& a, const Puff& b) { return a.d > b.d; });
+        V3 r{viewM.m[0], viewM.m[4], viewM.m[8]}, u{viewM.m[1], viewM.m[5], viewM.m[9]};
+        for (auto& p : puffs) sprite(p.p, r * p.size, u * p.size, {p.seed, clampf((p.p.y - .2f) / 3.4f, 0, 1), g.time * .02f}, p.alpha);
+        glUseProgram(smoke); glUniformMatrix4fv(U(smoke, "uVP"), 1, 0, vp.m);
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_3D, noise); glUniform1i(U(smoke, "uNoise"), 0);
+        glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDepthMask(0);
+        glBindVertexArray(fxVao); glBindBuffer(GL_ARRAY_BUFFER, fxVbo); glBufferData(GL_ARRAY_BUFFER, fxv.size() * 4, fxv.data(), GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, (int)fxv.size() / 9);
+        glDisable(GL_BLEND); glDepthMask(1); fxv.clear(); glBindTexture(GL_TEXTURE_2D_ARRAY, tex); glUseProgram(lit);
     }
 
     std::vector<float> fxv;
