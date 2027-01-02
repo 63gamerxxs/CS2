@@ -330,7 +330,7 @@ struct App {
         ui.text(std::to_string(me.hp), cx - 230 * u, H - 48 * u, 28 * u, me.hp <= 25 ? RED : hud);
         ui.text(std::to_string(me.armor), cx - 72 * u, H - 42 * u, 19 * u, DIM, 2);
         ui.rect(cx - 258 * u, H - 16 * u, 186 * u * me.hp / 100, 3 * u, me.hp <= 25 ? RED : WHITE);
-        ui.rect(cx + 60 * u, H - 54 * u, 210 * u, 44 * u, PANEL);
+        if (me.alive) ui.rect(cx + 60 * u, H - 54 * u, 210 * u, 44 * u, PANEL);
         if (!me.alive) {} else if (w.kind != MELEE) {
             int s = me.ammoSlot(); ui.text(std::to_string(me.mag[s]), cx + 150 * u, H - 50 * u, 32 * u, me.mag[s] <= w.mag / 5 ? RED : hud, 2);
             ui.text("/ " + std::to_string(me.reserve[s]), cx + 160 * u, H - 40 * u, 19 * u, DIM);

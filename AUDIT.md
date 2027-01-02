@@ -7,10 +7,10 @@
 | 3 | Radar shows enemies behind you | Only wall sight was checked | Fixed |
 | 4 | Dead screen shows your own ammo and weapons; kill feed covers weapon list | HUD ignored death and feed height | Fixed |
 | 5 | Flat walls, no wear, blocky radar | Textures only | Fixed: 3D bricks near the player, roughness, smooth radar |
-| 6 | Spectator view sits inside or behind teammates | Teammates spawn and walk through each other | Open |
-| 7 | Death is one stiff fall; draw/inspect/holster animations missing | Procedural poses only | Open |
-| 8 | Washed-out ground, roofs with no supports | Lighting exposure and map props | Open |
+| 6 | Spectator view sits inside or behind teammates | Teammates walked through each other; first-person spectating | Fixed: solid bodies, over-the-shoulder camera |
+| 7 | Every death is the same fall; holster animation missing | Procedural poses only | Deaths now fall three ways; holster open (draw and inspect already exist) |
+| 8 | Washed-out ground, floating roofs | Exposure and no supports | Fixed: lower exposure, wall posts |
 | 9 | Bots do not take cover, flank or coordinate | No cover points | Open |
 | 10 | Sound: no music, occlusion or per-material footsteps | Not built | Open |
 
-Plan: 6-9 next (movement, animation, lighting), then UI, audio, performance on a real phone.
+Plan: cover and flanking (9), sound (10), then UI and performance on a real phone.

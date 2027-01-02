@@ -105,7 +105,8 @@ struct Renderer {
             B[shin] = about(J[shin], B[thigh].point(J[shin]), in * M4::rotX(th[i] + sh[i]));
         }
         float fall = a.alive ? 0 : std::min(1.f, a.dead * a.dead * 5);
-        M4 root = M4::move(a.body.pos + V3{0, fall * .14f, 0}) * M4::rotY(a.yaw) * M4::rotX(fall * PI / 2);
+        M4 lie = a.id % 3 == 0 ? M4::rotX(fall * PI / 2) : a.id % 3 == 1 ? M4::rotX(-fall * PI / 2) : M4::rotZ(fall * PI / 2);   // back, forward or sideways
+        M4 root = M4::move(a.body.pos + V3{0, fall * .14f, 0}) * M4::rotY(a.yaw) * lie;
         M4 world[BONES]; for (int b = 0; b < BONES; b++) world[b] = root * B[b];
         GLuint body = shadow ? skinDepth : skin, prop = shadow ? depth : lit;
         glUseProgram(body); glUniformMatrix4fv(U(body, "uBones"), BONES, 0, world[0].m);
@@ -141,7 +142,10 @@ struct Renderer {
         if (watch->scope) { const Weapon& w = weapons()[watch->weapon()]; hfov = (w.zoom == 1 ? 45 : watch->scope == 1 ? 40 : 15) * PI / 180.f; }
         V3 eye = watch->eyePos(); V2 k = watch->kick();
         float yaw = watch->yaw + k.x * .5f, pitch = watch->pitch + k.y * .5f;
-        bool intro = g.mode == COMPETITIVE && g.intro > 0 && orbit < 0, own = true;
+        if (watch != &me) {   // spectating: over the shoulder, pulled in when a wall is behind
+            V3 back = dirFrom(yaw, pitch) * -1.f + V3{0, .2f, 0}; float hit; map.ray(eye, norm(back), 2.4f, &hit); eye += norm(back) * std::max(0.f, std::min(hit, 2.4f) - .2f);
+        }
+        bool intro = g.mode == COMPETITIVE && g.intro > 0 && orbit < 0, own = watch == &me;
         if (intro) {   // pan across the whole team before the round begins
             V3 mid; int n = 0; for (auto& a : g.actors) if (a.team == me.team) { mid += a.body.pos; n++; }
             mid = mid * (1.f / n); float t = 1 - g.intro / 3.5f, e = t * t * (3 - 2 * t);

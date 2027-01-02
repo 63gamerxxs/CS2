@@ -361,6 +361,10 @@ struct World {
             if (ch == '#') face(bb, {x, Map::WALL, z}, {C, 0, 0}, {0, 0, C}, tint(t.base, .9f), STONE, C);
             if (ch == 'r') { block(bb, {x, Map::ROOF, z}, {x + C, Map::ROOF + .3f, z + C}, t.wall, PLASTER); face(bb, {x, Map::ROOF, z + C}, {C, 0, 0}, {0, 0, -C}, tint(t.wood, .9f), WOOD);
                 bb.box({t.wood * .6f, WOOD}, {C, .16f, .18f}, {x + C / 2, Map::ROOF - .06f, z + C / 2});
+                for (int s = 0; s < 4; s++) {   // posts against the walls hold the roof up
+                    int di = s == 0 ? -1 : s == 1 ? 1 : 0, dj = s == 2 ? -1 : s == 3 ? 1 : 0;
+                    if (m.at(i + di, j + dj) == '#') bb.box({t.wood * .6f, WOOD}, {.16f, Map::ROOF, .16f}, {x + 1 + di * .92f, Map::ROOF / 2, z + 1 + dj * .92f});
+                }
                 if (h % 11 == 0) bb.ball({{1.f, .82f, .5f}, GLOW}, .09f, {x + 1, Map::ROOF - .25f, z + 1}, 10); }
             if (ch == 'c' || ch == 'C') {
                 for (int k = 0; k < (ch == 'C' ? 2 : 1); k++) {
@@ -469,7 +473,7 @@ void main(){
  float d=length(uCam-vW), f=clamp((d-18.0)/110.0,0.0,0.65);
  c=mix(c,pow(uFog,vec3(2.2)),f);
  if(layer==11){ vec3 R=reflect(-V,N); c+=mix(uBounce,uAmb,smoothstep(-0.2,0.4,R.y))*(0.08+fres*0.5)*ao; }
- c*=uBright*0.82;
+ c*=uBright*0.72;
  c=(c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14);   // filmic tone curve
  o=vec4(pow(c,vec3(1.0/2.2)),1.0);
 })";

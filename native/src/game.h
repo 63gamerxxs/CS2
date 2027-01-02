@@ -428,6 +428,18 @@ struct Game {
         spawn(a, p); if (!a.dummy) a.armor = 100;
     }
 
+    void separate() {   // bodies are solid: overlapping soldiers slide apart, never into a wall
+        for (auto& a : actors) for (auto& b : actors) {
+            if (a.id >= b.id || !a.alive || !b.alive || std::fabs(a.body.pos.y - b.body.pos.y) > 1) continue;
+            float d = flat(a.body.pos, b.body.pos); if (d >= 2 * Move::R) continue;
+            V3 n = d > 1e-3f ? (b.body.pos - a.body.pos) * (1 / d) : V3{1, 0, 0}; n.y = 0;
+            float push = (2 * Move::R - d) / 2;
+            for (auto [who, s] : {std::pair<Actor*, float>{&a, -push}, {&b, push}}) {
+                V3 p = who->body.pos + n * s; if (!map.overlap(p, who->body.height, Move::R)) who->body.pos = p;
+            }
+        }
+    }
+
     void step(float dt, Pad& pad) {
         time += dt; titleT -= dt; hitT -= dt; hurtT -= dt;
         for (auto& f : feed) f.t -= dt;
@@ -466,6 +478,7 @@ struct Game {
             a.phase += std::hypot(a.body.vel.x, a.body.vel.z) * dt * 2.3f;
             if (a.id == 0) player(pad, dt); else if (a.bot) bot(a, dt);
         }
+        separate();
         updateBomb(dt);
         if (mode == COMPETITIVE && phase == LIVE) {
             bool t = false, ct = false; for (auto& a : actors) if (a.alive) (a.team == 1 ? t : ct) = true;

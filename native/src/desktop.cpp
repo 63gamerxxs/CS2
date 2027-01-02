@@ -54,6 +54,10 @@ static int selftest() {
         b->yaw = 0; assert(!Game::inView(*b, you.body.pos));
         g.hear(*b, you.body.pos); assert(b->heardT > 0 && flat(b->heard, you.body.pos) <= 1.f);
     }
+    {   // two soldiers standing on the same spot are pushed apart
+        Game g(app.set, app.audio, maps()[0], DEATHMATCH, 2); Actor &a = g.actors[1], &b = g.actors[2]; b.body.pos = a.body.pos; b.body.height = a.body.height;
+        for (int i = 0; i < 10; i++) g.separate(); assert(flat(a.body.pos, b.body.pos) > .6f);
+    }
     puts("selftest ok");
     return 0;
 }
@@ -81,6 +85,7 @@ int main(int argc, char** argv) {
         if (m == 0) { for (int i = 0; i < 90; i++) app.frame(1 / 60.f, W, H); shot(app, dir, "intro"); }
         Pad p; for (int i = 0; i < 60 * 9; i++) app.game->step(1 / 60.f, p);
         shot(app, dir, "map" + std::to_string(m));
+        if (m == 0) { app.game->me().alive = false; shot(app, dir, "spectate"); app.game->me().alive = true; }
         app.game.reset();
     }
     app.start(AIM); for (int i = 0; i < 30; i++) app.frame(1 / 60.f, W, H); shot(app, dir, "aim");
