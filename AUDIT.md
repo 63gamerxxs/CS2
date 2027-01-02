@@ -10,7 +10,7 @@
 | 6 | Spectator view sits inside or behind teammates | Teammates walked through each other; first-person spectating | Fixed: solid bodies, over-the-shoulder camera |
 | 7 | Every death is the same fall; holster animation missing | Procedural poses only | Deaths now fall three ways; holster open (draw and inspect already exist) |
 | 8 | Washed-out ground, floating roofs | Exposure and no supports | Fixed: lower exposure, wall posts |
-| 9 | Bots do not take cover, flank or coordinate | No cover points | Open |
-| 10 | Sound: no music, occlusion or per-material footsteps | Not built | Open |
+| 9 | Bots do not take cover, flank or coordinate | No cover points | Cover when hurt or reloading, some bots flank; team calls still open |
+| 10 | No music, wall muffling or surface footsteps; bots walked silently | Not built | Fixed: original menu loop, muffling, three surfaces, bot footsteps. Not heard on a device |
 
-Plan: cover and flanking (9), sound (10), then UI and performance on a real phone.
+Plan: UI polish, then performance on a real phone.

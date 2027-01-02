@@ -58,6 +58,12 @@ static int selftest() {
         Game g(app.set, app.audio, maps()[0], DEATHMATCH, 2); Actor &a = g.actors[1], &b = g.actors[2]; b.body.pos = a.body.pos; b.body.height = a.body.height;
         for (int i = 0; i < 10; i++) g.separate(); assert(flat(a.body.pos, b.body.pos) > .6f);
     }
+    {   // cover hides from the threat; the menu loop makes sound
+        Game g(app.set, app.audio, maps()[0], DEATHMATCH, 2); Actor& a = g.actors[1]; V3 threat = g.actors[5].eyePos(), spot; int found = 0;
+        for (int j = 2; j < 30; j += 3) for (int i = 2; i < 30; i += 3) if (g.map.walkable(i, j)) { a.body.pos = Map::center(i, j); if (g.cover(a, threat, spot)) { found++; assert(!g.map.sight(spot + V3{0, 1.6f, 0}, threat)); } }
+        assert(found > 3);
+        float out[2048], loud = 0; app.audio.music = 1; app.audio.mix(out, 1024); for (float s : out) loud = std::max(loud, std::fabs(s)); app.audio.music = 0; assert(loud > .01f);
+    }
     puts("selftest ok");
     return 0;
 }

@@ -105,6 +105,7 @@ struct App {
         dt = std::min(dt, .05f); time += dt; if (dt > 0) fps += (1 / dt - fps) * .05f;
         ui.W = (float)w; ui.H = (float)h; ui.u = h / 720.f; ui.hits.clear();
         audio.master = set("vol_master"); audio.sfx = set("vol_sfx"); audio.steps = set("vol_steps"); audio.ui = set("vol_ui"); audio.stereo = set("stereo");
+        audio.music = screen == MATCH || screen == BUY || screen == SCORES || screen == PAUSE ? 0 : set("vol_music") * set("vol_master");
         if (game && (screen == MATCH || screen == BUY || screen == SCORES)) { held(); game->step(dt, pad); }
         if (game) render.draw(*game, set, w, h, target, dt);
         else {

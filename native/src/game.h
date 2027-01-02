@@ -57,7 +57,7 @@ struct Settings {
         static const std::vector<Def> d = {
             {"aspect","Video","Aspect ratio",0,0,2,1,"Native|4:3 stretched|16:10 stretched"}, {"filtering","Graphics","Texture filtering",1,0,2,1,"Bilinear|Aniso 4x|Aniso 16x"}, {"relief","Graphics","Brick and stone depth",1,0,1,1,"Off|On"}, {"ao","Graphics","Ambient occlusion",1,0,1,1,"Off|On"}, {"particles","Graphics","Particles",1,0,1,1,"Off|On"}, {"clouds","Graphics","Volumetric clouds",1,0,1,1,"Off|On"},
             {"brightness","Video","Brightness",1,.7f,1.5f,.05f,0}, {"render_scale","Video","Resolution scale",.85f,.4f,1,.05f,0}, {"shadows","Graphics","Shadow quality",2,0,2,1,"Off|Low|High"}, {"fps_cap","Video","Max frame rate",1,0,3,1,"30|60|90|120"}, {"fov","Video","Field of view",74,60,95,1,0}, {"show_fps","Video","Show FPS",0,0,1,1,"Off|On"},
-            {"vol_master","Audio","Master volume",.8f,0,1,.05f,0}, {"vol_sfx","Audio","Game effects",1,0,1,.05f,0}, {"vol_steps","Audio","Footsteps",1,0,1,.05f,0}, {"stereo","Audio","Left/right separation",.8f,0,1,.1f,0}, {"vol_ui","Audio","Menu and round sounds",.7f,0,1,.05f,0}, {"reverb","Audio","Echo",1,0,1,.1f,0},
+            {"vol_master","Audio","Master volume",.8f,0,1,.05f,0}, {"vol_sfx","Audio","Game effects",1,0,1,.05f,0}, {"vol_steps","Audio","Footsteps",1,0,1,.05f,0}, {"stereo","Audio","Left/right separation",.8f,0,1,.1f,0}, {"vol_ui","Audio","Menu and round sounds",.7f,0,1,.05f,0}, {"vol_music","Audio","Menu music",.5f,0,1,.05f,0}, {"reverb","Audio","Echo",1,0,1,.1f,0},
             {"bots","Game","Bot difficulty",1,0,3,1,"Easy|Normal|Hard|Expert"}, {"rounds","Game","Rounds to win",8,3,13,1,0}, {"radar_zoom","Game","Radar zoom",1,.7f,2,.1f,0}, {"radar_size","Game","Radar size",1,.8f,1.4f,.1f,0}, {"hud_color","Game","HUD colour",0,0,4,1,"White|Green|Blue|Yellow|Pink"}, {"team_bar","Game","Team overview",1,0,1,1,"Off|On"}, {"radar_rotate","Game","Radar rotates",1,0,1,1,"Off|On"}, {"hud_scale","Game","HUD scale",1,.8f,1.3f,.05f,0},
             {"vm_fov","Viewmodel","Viewmodel FOV",60,48,72,1,0}, {"vm_x","Viewmodel","Viewmodel offset X",0,-2.5f,2.5f,.1f,0}, {"vm_y","Viewmodel","Viewmodel offset Y",0,-2.5f,2.5f,.1f,0}, {"vm_z","Viewmodel","Viewmodel offset Z",0,-2.5f,2.5f,.1f,0}, {"left_hand","Viewmodel","Weapon hand",0,0,1,1,"Right|Left"}, {"vm_bob","Viewmodel","Weapon bob",1,0,2,.1f,0},
             {"ch_size","Crosshair","Length",7,1,20,1,0}, {"ch_gap","Crosshair","Gap",4,-2,14,1,0}, {"ch_thick","Crosshair","Thickness",2,1,6,1,0}, {"ch_r","Crosshair","Custom red",255,0,255,15,0}, {"ch_g","Crosshair","Custom green",255,0,255,15,0}, {"ch_b","Crosshair","Custom blue",255,0,255,15,0}, {"sniper_width","Crosshair","Scope line width",1,1,5,1,0}, {"ch_color","Crosshair","Colour",0,0,6,1,"Green|Yellow|Cyan|Red|White|Pink|Custom"}, {"ch_alpha","Crosshair","Opacity",1,.2f,1,.05f,0}, {"ch_dot","Crosshair","Centre dot",0,0,1,1,"Off|On"}, {"ch_outline","Crosshair","Outline",1,0,1,1,"Off|On"}, {"ch_dynamic","Crosshair","Dynamic",1,0,1,1,"Off|On"},
@@ -85,7 +85,7 @@ struct Actor {
     float yaw = 0, pitch = 0, cool = 0, reload = 0, draw = 0, shotAnim = 0, phase = 0, dead = 0, use = 0, recoil = 0, out = 0;
     int primary = -1, secondary = 1, mag[3] = {0, 0, 1}, reserve[3] = {0, 0, 0};
     // bot brain
-    int target = -1; float seen = 0, think = 0, stuck = 0, heardT = 0, duck = 0, strafe = 0; V3 heard, post, goal; std::vector<V3> route;
+    int target = -1; float seen = 0, think = 0, stuck = 0, heardT = 0, duck = 0, strafe = 0, stride = 0; bool flank = false; V3 heard, post, goal, via; std::vector<V3> route;
     int weapon() const { return slot == 0 && primary >= 0 ? primary : slot == 2 ? 0 : secondary; }
     int ammoSlot() const { return slot == 0 && primary >= 0 ? 0 : slot == 2 ? 2 : 1; }
     V3 eyePos() const { return body.pos + V3{0, body.eye, 0}; }
@@ -107,7 +107,7 @@ struct Game {
     int score[3] = {0, 0, 0}, streak[3] = {0, 0, 0}, round = 0;
     int carrier = -1; bool planted = false, dropped = false; V3 bombPos; float bombT = 0, beep = 0; char targetSite = 'A';
     std::vector<Smoke> smokes; int smokesLeft = 1; std::vector<Tracer> tracers; std::vector<Particle> particles; std::deque<Decal> decals; std::vector<Feed> feed;
-    std::string title, sub; float titleT = 0, hitT = 0, hurtT = 0, hurtAngle = 0, stepDist = 0, intro = 0; bool hitHead = false;
+    std::string title, sub; float titleT = 0, hitT = 0, hurtT = 0, hurtAngle = 0, intro = 0; bool hitHead = false;
     int hits = 0, fired = 0; V3 balls[3];
 
     Actor& me() { return actors[0]; }
@@ -117,6 +117,7 @@ struct Game {
 
     Game(Settings& s, Audio& a, Map& m, Mode md, int sd) : set(s), audio(a), map(m), mode(md), side(sd) {
         static const char* names[] = {"Vega", "Rook", "Mako", "Juno", "Flint", "Sable", "Orin", "Dax", "Nyx"};
+        audio.blocked = [this](V3 p) { return !map.sight(audio.ear, p + V3{0, .2f, 0}); };
         int count = mode == AIM ? 1 : mode == PRACTICE ? 6 : 10;
         for (int i = 0; i < count; i++) {
             Actor a2; a2.id = i; a2.name = i == 0 ? "You" : names[i - 1]; a2.bot = i > 0 && mode != PRACTICE; a2.dummy = i > 0 && mode == PRACTICE;
@@ -220,7 +221,22 @@ struct Game {
         best = t; return y > h * .5f ? 2 : 3;
     }
 
-    void hear(Actor& a, V3 p) { float e = flat(a.body.pos, p) * .2f; a.heard = p + V3{(frand() - .5f) * e, 0, (frand() - .5f) * e}; a.heardT = 5; }
+    const char* surface(const Actor& a) const { char c = map.cellChar(a.body.pos); return a.body.pos.y > .4f ? "step_wood" : c == 'r' || c == 'P' ? "step_hard" : "step"; }
+    // Nearest spot within a few metres that `threat` cannot see; false when there is none.
+    bool cover(const Actor& a, V3 threat, V3& out) const {
+        float best = 1e9f; int x = (int)std::floor(a.body.pos.x / Map::CELL), z = (int)std::floor(a.body.pos.z / Map::CELL);
+        for (int j = z - 3; j <= z + 3; j++) for (int i = x - 3; i <= x + 3; i++) {
+            if (!map.walkable(i, j)) continue;
+            V3 c = Map::center(i, j); float d = flat(a.body.pos, c);
+            if (d < best && !map.overlap(c, Move::STAND, Move::R) && !map.sight(c + V3{0, 1.6f, 0}, threat)) { best = d; out = c; }
+        }
+        return best < 1e9f;
+    }
+    void hear(Actor& a, V3 p) { float e = flat(a.body.pos, p) * .2f; a.heard = p + V3{(frand() - .5f) * e, 0, (frand() - .5f) * e}; a.heardT = 5;
+        // every other soldier swings wide instead of walking straight at the noise
+        V3 d = a.heard - a.body.pos, side = norm(V3{d.z, 0, -d.x}) * (a.id % 4 < 2 ? 8.f : -8.f); a.via = a.body.pos + d * .5f + side;
+        a.flank = a.id % 2 && flat(a.body.pos, a.heard) > 12 && map.walkable((int)std::floor(a.via.x / Map::CELL), (int)std::floor(a.via.z / Map::CELL));
+    }
     static bool inView(const Actor& a, V3 p) { return std::fabs(angdiff(std::atan2(-(p.x - a.body.pos.x), -(p.z - a.body.pos.z)), a.yaw)) < 1.05f; }
 
     void hurt(Actor& v, int amount, Actor& by, int weapon, bool head) {
@@ -359,7 +375,7 @@ struct Game {
             }
         } else {
             V3 goal = a.post;
-            if (a.heardT > 0 && !planted && carrier != a.id) goal = a.heard;
+            if (a.heardT > 0 && !planted && carrier != a.id) { a.flank = a.flank && flat(a.body.pos, a.via) > 2; goal = a.flank ? a.via : a.heard; }
             else if (mode == DEATHMATCH) { if (a.route.empty()) a.post = map.randomCell(".ABr"); goal = a.post; }
             else if (a.team == 1) goal = planted ? bombPos + V3{((a.id % 3) - 1) * 4.f, 0, (a.id % 2) * 8.f - 4} : dropped ? bombPos : a.post;
             else if (planted) goal = bombPos;
@@ -375,6 +391,11 @@ struct Game {
             const Weapon& w = weapons()[a.weapon()]; int s = a.ammoSlot();
             if (a.mag[s] < w.mag * .4f) startReload(a);
             if (s < 2 && a.mag[s] == 0 && a.reserve[s] == 0) a.slot = s == 0 ? 1 : 2;
+        }
+        V3 spot;
+        if (t && level > 0 && (a.hp < 45 || a.reload > 0) && cover(a, t->eyePos(), spot)) {   // back off behind something, still facing the threat
+            auto way = map.path(a.body.pos, spot); while (!way.empty() && flat(a.body.pos, way.front()) < .7f) way.erase(way.begin());
+            wish = (way.empty() ? spot : way.front()) - a.body.pos; wish.y = 0; crouch = false;
         }
         float turn = std::min(1.f, S[2] * dt);
         a.yaw += angdiff(wantYaw, a.yaw) * turn; a.pitch += (wantPitch - a.pitch) * turn;
@@ -410,10 +431,9 @@ struct Game {
         if (phase == FREEZE || mode == AIM) { wish = {}; jump = false; }
         float speed = Move::RUN * weapons()[a.weapon()].speed * (pad.crouch ? .36f : 1) * (a.scope ? .5f : 1);
         bool jumped; float landed = Move::step(a.body, wish, speed, jump, pad.crouch, map, dt, &jumped);
-        if (jumped) audio.play("step", .8f, nullptr, 1.3f);
+        if (jumped) audio.play(surface(a), .8f, nullptr, 1.3f);
         if (landed > 3) audio.play("land", std::min(1.f, landed / 8));
         float v = std::hypot(a.body.vel.x, a.body.vel.z);
-        if (a.body.ground && v > 2.5f && (stepDist += v * dt) > 1.9f) { stepDist = 0; audio.play("step", .55f); }
         progress = useBomb(a, pad.use, dt);
         const Weapon& now = weapons()[a.weapon()];
         bool autof = set("auto_fire") > 0 && target && now.kind != MELEE, pressed = pad.pressed; pad.pressed = false;
@@ -477,6 +497,8 @@ struct Game {
             if (a.reload > 0 && (a.reload -= dt) <= 0) { int s = a.ammoSlot(); if (s < 2) { int n = std::min(w.mag - a.mag[s], a.reserve[s]); a.mag[s] += n; a.reserve[s] -= n; } }
             a.phase += std::hypot(a.body.vel.x, a.body.vel.z) * dt * 2.3f;
             if (a.id == 0) player(pad, dt); else if (a.bot) bot(a, dt);
+            float v = std::hypot(a.body.vel.x, a.body.vel.z);   // walking or crouching is silent for everyone
+            if (a.body.ground && v > 2.5f && (a.stride += v * dt) > 1.9f) { a.stride = 0; audio.play(surface(a), a.id == 0 ? .55f : .8f, a.id == 0 ? nullptr : &a.body.pos); }
         }
         separate();
         updateBomb(dt);

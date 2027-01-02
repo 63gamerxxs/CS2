@@ -14,7 +14,8 @@ struct Audio {
     struct Comb { std::vector<float> b; int i = 0; float fb = .8f, damp = 0; float run(float x) { float y = b[i]; damp = y * .6f + damp * .4f; b[i] = x + damp * fb; i = (i + 1) % b.size(); return y; } } comb[2][4];
     struct Pass { std::vector<float> b; int i = 0; float run(float x) { float y = b[i], out = y - x; b[i] = x + y * .5f; i = (i + 1) % b.size(); return out; } } pass[2][2];
     std::mutex lock;
-    float wet = .2f, master = .8f, sfx = 1, steps = 1, ui = .7f, stereo = .8f;
+    float wet = .2f, master = .8f, sfx = 1, steps = 1, ui = .7f, stereo = .8f, music = 0;   // music: menu loop volume
+    std::function<bool(V3)> blocked; size_t beat = 0;
     V3 ear; float earYaw = 0; int next = 0;
 
     void init() {
@@ -46,6 +47,11 @@ struct Audio {
         add("hurt", .2f, [=](float t, float, float lp) { return (lp * 2 + S(120, t)) * E(t, .05f) * .7f; });
         add("beep", .09f, [=](float t, float, float) { return S(1850, t) * E(t, .06f) * .5f; });
         add("explode", 2.4f, [=](float t, float n, float lp) { return std::tanh((lp * 5 + S(48, t) * 1.5f + n * E(t, .08f)) * E(t, .55f)); });
+        add("step_hard", .14f, [=](float t, float n, float lp) { return (n - lp) * E(t, .008f) * .5f + S(210, t) * E(t, .016f) * .4f + lp * E(t, .014f); });
+        add("step_wood", .18f, [=](float t, float, float lp) { return (S(150, t) * .7f + S(340, t) * .25f) * E(t, .03f) + lp * E(t, .02f) * .9f; });
+        // menu loop: four slow minor chords under a soft pulse, 8 s
+        add("music", 8, [=](float t, float, float lp) { static const float root[4] = {110, 87.3f, 98, 82.4f}; float f = root[(int)(t / 2) % 4], u = std::fmod(t, 2.f), pad = std::min(1.f, u * 2) * std::min(1.f, (2 - u) * 2);
+            return (S(f, t) * .22f + S(f * 1.5f, t) * .1f + S(f * 2.4f, t) * .07f) * pad + (S(55, t) * .25f + lp * .2f) * E(std::fmod(t, .5f), .07f); });
         auto chord = [&](const char* name, std::vector<float> notes, float gap) {
             add(name, 1.1f, [=](float t, float, float) { float s = 0; for (size_t i = 0; i < notes.size(); i++) if (t > i * gap) s += S(notes[i], t) * E(t - i * gap, .25f) * .22f; return s; });
         };
@@ -54,11 +60,12 @@ struct Audio {
 
     void play(const char* name, float vol = 1, const V3* at = nullptr, float rate = 1) {
         std::string n = name;
-        vol *= master * (n == "step" || n == "land" ? steps : n == "click" || n == "buy" || n == "win" || n == "lose" || n == "go" ? ui : sfx);
+        vol *= master * (n.rfind("step", 0) == 0 || n == "land" ? steps : n == "click" || n == "buy" || n == "win" || n == "lose" || n == "go" ? ui : sfx);
         float pan = 0, lp = 1;
         if (at) {
             V3 d = *at - ear; float dist = std::hypot(d.x, d.z);
             vol /= 1 + dist * .11f; lp = clampf(1.15f - dist / 45, .18f, 1);   // distant sounds lose their highs
+            if (blocked && blocked(*at)) { vol *= .5f; lp *= .3f; }   // behind a wall
             if (dist > .5f) pan = clampf((d.x * std::cos(earYaw) - d.z * std::sin(earYaw)) / dist, -1, 1) * stereo;
         }
         auto it = bank.find(n); if (vol < .01f || it == bank.end()) return;
@@ -69,8 +76,10 @@ struct Audio {
     // Fill interleaved stereo floats.
     void mix(float* out, int frames) {
         std::lock_guard<std::mutex> g(lock);
+        const std::vector<float>& tune = bank["music"];
         for (int f = 0; f < frames; f++) {
             float l = 0, r = 0, send = 0;
+            if (music > 0 && !tune.empty()) l = r = tune[beat++ % tune.size()] * music;
             for (auto& v : voices) {
                 if (!v.s) continue;
                 int i = (int)v.pos; if (i >= (int)v.s->size()) { v.s = nullptr; continue; }
